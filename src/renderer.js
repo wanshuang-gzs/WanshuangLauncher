@@ -345,6 +345,208 @@ function etPaste() {
   }).catch(() => toast('无法读取剪贴板', 'error'));
 }
 
+// ── 我的服务器（自建中继） ──
+let mpServerList = [];
+let mpServerStatus = {};
+let mpJoinServerId = '';
+let mpCurrentRoom = '';
+
+function mpEscHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function mpInit() {
+  try { mpServerList = await window.wsl.mpServersList() } catch { mpServerList = [] }
+  mpRenderServers();
+  try { window.wsl.mpServersStartPolling() } catch {}
+}
+
+function mpRenderServers() {
+  const wrap = $('mpServerList');
+  const empty = $('mpServerEmpty');
+  if (!wrap) return;
+  if (!mpServerList.length) {
+    wrap.innerHTML = '';
+    if (empty) empty.style.display = '';
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+  wrap.innerHTML = mpServerList.map(s => {
+    const st = mpServerStatus[s.id] || {};
+    let stateText = '检测中';
+    let dot = 'var(--text3)';
+    if (st.online === true) { dot = 'var(--success)'; stateText = '在线 · 用户 ' + (st.users || 0) + ' · 房间 ' + (st.rooms || 0) }
+    else if (st.online === false) { dot = 'var(--danger)'; stateText = '离线' }
+    return '<div class="glass" style="padding:12px 14px;border:1px solid var(--glass-border);border-radius:var(--radius);background:var(--glass-bg)">' +
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<span style="width:8px;height:8px;border-radius:50%;background:' + dot + ';flex:0 0 auto"></span>' +
+      '<div style="min-width:0"><div style="font-weight:600;font-size:14px;color:var(--text)">' + mpEscHtml(st.name || s.name) + '</div>' +
+      '<div style="font-size:11px;color:var(--text3);font-family:monospace">' + mpEscHtml(s.address) + ' · ' + mpEscHtml(s.serverId) + '</div></div>' +
+      '<div style="margin-left:auto;font-size:12px;color:var(--text2)">' + stateText + '</div></div>' +
+      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+      '<button class="btn btn-sm btn-primary" onclick="mpHost(\'' + mpEscHtml(s.id) + '\')">用此服务器建房</button>' +
+      '<button class="btn btn-sm" onclick="mpShowJoin(\'' + mpEscHtml(s.id) + '\')">加入房间</button>' +
+      '<button class="btn btn-sm btn-danger" onclick="mpRemoveServer(\'' + mpEscHtml(s.id) + '\')">移除</button>' +
+      '</div></div>';
+  }).join('');
+}
+
+window.wsl.onMpServersStatus(function(list) {
+  (list || []).forEach(s => { mpServerStatus[s.id] = s });
+  mpRenderServers();
+});
+
+window.wsl.onMpRelayStatus(function(s) {
+  const card = $('mpRoomCard');
+  if (!card) return;
+  if (!s || !s.running) {
+    mpCurrentRoom = '';
+    card.style.display = 'none';
+    return;
+  }
+  mpCurrentRoom = s.room || '';
+  card.style.display = '';
+  const title = $('mpRoomTitle');
+  const code = $('mpRoomCode');
+  const hint = $('mpRoomHint');
+  if (title) title.textContent = s.role === 'host' ? '房间已创建（我的服务器），把房间码发给好友：' : '已加入房间（我的服务器）';
+  if (code) code.textContent = s.room || '------';
+  if (hint) hint.textContent = s.role === 'host'
+    ? '好友在同一服务器中输入此房间码即可加入。请保持游戏内「对局域网开放」状态。'
+    : '已加入房间，启动游戏后多人游戏列表会出现该房间。' + (s.localPort ? '如未自动出现，可在多人游戏中直接连接 127.0.0.1:' + s.localPort : '');
+});
+
+function mpSetAddMsg(text) {
+  const el = $('mpAddMsg');
+  if (el) el.textContent = text || '';
+}
+
+function mpShowAdd() {
+  const add = $('mpAddCard');
+  if (add) add.style.display = '';
+  const join = $('mpJoinCard');
+  if (join) join.style.display = 'none';
+  mpSetAddMsg('');
+}
+
+function mpHideAdd() {
+  const add = $('mpAddCard');
+  if (add) add.style.display = 'none';
+}
+
+async function mpSendCode() {
+  const address = $('mpAddress').value.trim();
+  const serverId = $('mpServerId').value.trim();
+  const phone = $('mpPhone').value.trim();
+  if (!address || !serverId) { mpSetAddMsg('请填写服务器地址和服务器 ID'); return }
+  if (!/^1[3-9]\d{9}$/.test(phone)) { mpSetAddMsg('请输入正确的手机号'); return }
+  const btn = $('mpSendCodeBtn');
+  if (btn) btn.disabled = true;
+  mpSetAddMsg('');
+  const r = await window.wsl.mpServersSendCode({ address, serverId, phone });
+  if (btn) btn.disabled = false;
+  if (r.ok) toast(r.devMode ? '验证码已输出到服务器终端（未配置短信）' : '验证码已发送');
+  else mpSetAddMsg(r.error || '验证码发送失败');
+}
+
+async function mpAddServer() {
+  const address = $('mpAddress').value.trim();
+  const serverId = $('mpServerId').value.trim();
+  const phone = $('mpPhone').value.trim();
+  const code = $('mpCode').value.trim();
+  if (!address || !serverId) { mpSetAddMsg('请填写服务器地址和服务器 ID'); return }
+  if (!/^1[3-9]\d{9}$/.test(phone)) { mpSetAddMsg('请输入正确的手机号'); return }
+  if (!/^\d{6}$/.test(code)) { mpSetAddMsg('请输入 6 位短信验证码'); return }
+  const btn = $('mpAddBtn');
+  if (btn) btn.disabled = true;
+  mpSetAddMsg('');
+  const r = await window.wsl.mpServersAdd({ address, serverId, phone, code });
+  if (btn) btn.disabled = false;
+  if (r.ok) {
+    mpHideAdd();
+    $('mpAddress').value = '';
+    $('mpServerId').value = '';
+    $('mpPhone').value = '';
+    $('mpCode').value = '';
+    toast('服务器已添加');
+    await mpInit();
+  } else {
+    mpSetAddMsg(r.error || '添加服务器失败');
+  }
+}
+
+async function mpRemoveServer(id) {
+  const s = mpServerList.find(x => x.id === id);
+  if (!s) return;
+  if (!confirm('确定移除服务器「' + (s.name || s.address) + '」吗？')) return;
+  await window.wsl.mpServersRemove(id);
+  delete mpServerStatus[id];
+  toast('已移除服务器');
+  await mpInit();
+}
+
+async function mpHost(id) {
+  const s = mpServerList.find(x => x.id === id);
+  if (!s) return;
+  if (mpServerStatus[id] && mpServerStatus[id].online === false) { toast('服务器当前离线', 'error'); return }
+  toast('正在创建房间，请稍候...');
+  const playerName = (localStorage.getItem('wsl_offline_name') || '').trim();
+  const r = await window.wsl.mpRelayHost({ serverId: s.serverId, playerName });
+  if (!r.ok) toast(r.error || '创建房间失败', 'error');
+}
+
+function mpShowJoin(id) {
+  const s = mpServerList.find(x => x.id === id);
+  if (!s) return;
+  mpJoinServerId = id;
+  const card = $('mpJoinCard');
+  if (card) card.style.display = '';
+  const add = $('mpAddCard');
+  if (add) add.style.display = 'none';
+  const name = $('mpJoinServerName');
+  if (name) name.textContent = '· ' + (s.name || s.address);
+  const msg = $('mpJoinMsg');
+  if (msg) msg.textContent = '';
+}
+
+function mpHideJoin() {
+  const card = $('mpJoinCard');
+  if (card) card.style.display = 'none';
+}
+
+async function mpJoinRoom() {
+  const s = mpServerList.find(x => x.id === mpJoinServerId);
+  if (!s) { toast('请选择服务器', 'error'); return }
+  const room = $('mpRoomInput').value.trim();
+  if (!room) { const msg = $('mpJoinMsg'); if (msg) msg.textContent = '请输入房间码'; return }
+  const msg = $('mpJoinMsg');
+  if (msg) msg.textContent = '';
+  toast('正在加入房间...');
+  const r = await window.wsl.mpRelayJoin({ serverId: s.serverId, room });
+  if (!r.ok) {
+    if (msg) msg.textContent = r.error || '加入房间失败';
+    toast(r.error || '加入房间失败', 'error');
+  } else {
+    mpHideJoin();
+    $('mpRoomInput').value = '';
+    toast('已加入房间，启动游戏即可联机');
+  }
+}
+
+async function mpStopRelay() {
+  await window.wsl.mpRelayStop();
+  mpCurrentRoom = '';
+  const card = $('mpRoomCard');
+  if (card) card.style.display = 'none';
+  toast('联机已断开');
+}
+
+function mpCopyRoom() {
+  if (mpCurrentRoom) {
+    navigator.clipboard.writeText(mpCurrentRoom).then(() => toast('房间码已复制')).catch(() => {});
+  }
+}
+
 // ── Page switching ──
 function switchPage(page) {
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
@@ -354,7 +556,7 @@ function switchPage(page) {
   if (page === 'skins') { if (skinList.length === 0) loadSkins(true) }
   if (page === 'mirror') loadMirrors();
   if (page === 'bot') loadApiConfig();
-  if (page === 'settings') {}
+  if (page === 'multiplayer') mpInit();
   if (page === 'settings') {}
 }
 
@@ -2172,7 +2374,11 @@ initMirrorSelect();
 loadVersions();
 setTimeout(checkJavaOnStartup, 2000);
 setTimeout(() => checkForUpdates(false), 4000);
-window.wsl.getAppVersion().then(v => { const el = $('appVersionText'); if (el && v) el.textContent = 'v' + v }).catch(() => {});
+window.wsl.getAppVersion().then(v => {
+  if (!v) return;
+  const about = $('appVersionText'); if (about) about.textContent = 'v' + v;
+  const side = $('sidebarVersion'); if (side) side.textContent = 'v' + v;
+}).catch(() => {});
 $('langSelect').value = lang;
 applyLang();
 

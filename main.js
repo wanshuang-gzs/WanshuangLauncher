@@ -1872,7 +1872,7 @@ async function ensureSkinService(sendLog) {
       const p = u.pathname;
       if (p === '/' || p === '/api/yggdrasil') {
         return sendJson({
-          meta: { serverName: 'Wanshuang Launcher', implementationName: 'wanshuang-skin-service', implementationVersion: '1.2.2' },
+          meta: { serverName: 'Wanshuang Launcher', implementationName: 'wanshuang-skin-service', implementationVersion: app.getVersion() },
           skinDomains: ['127.0.0.1', 'localhost'],
           signaturePublickey: publicPem,
         });
@@ -2811,6 +2811,421 @@ ipcMain.handle('et:qr', async (_, text) => {
     return await QRCode.toDataURL(text, { width: 280, margin: 1 });
   } catch { return null }
 });
+
+// ── 自建中继服务器（我的服务器） ──
+const nodeNet = require('net');
+const nodeDgram = require('dgram');
+const MP_SERVERS_FILE = path.join(app.getPath('userData'), 'mp_servers.json');
+
+let mpServers = [];
+let mpPollTimer = null;
+let mpRelay = { role: null, serverId: '', socket: null, server: null, room: '', lanPort: 0, localPort: 0, broadcast: null, peers: new Map(), localClient: null };
+
+function mpLoadServers() {
+  try {
+    const arr = JSON.parse(fs.readFileSync(MP_SERVERS_FILE, 'utf8'));
+    mpServers = Array.isArray(arr) ? arr : [];
+  } catch { mpServers = [] }
+}
+function mpSaveServers() {
+  try { fs.writeFileSync(MP_SERVERS_FILE, JSON.stringify(mpServers, null, 2)) } catch (e) { console.error('[mp] save servers failed:', e.message) }
+}
+function mpPublicServer(s) {
+  return { id: s.id, address: s.address, host: s.host, port: s.port, serverId: s.serverId, phone: s.phone, name: s.name, addedAt: s.addedAt };
+}
+mpLoadServers();
+
+function mpNormAddress(input) {
+  let s = String(input || '').trim();
+  if (!s) throw new Error('请输入服务器地址');
+  s = s.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  const m = s.match(/^\[?([^:\]]+)\]?(?::(\d+))?$/);
+  if (!m || !m[1]) throw new Error('服务器地址无效');
+  const host = m[1];
+  const port = m[2] ? parseInt(m[2], 10) : 6666;
+  if (!(port > 0 && port < 65536)) throw new Error('端口无效');
+  return { host, port };
+}
+
+function mpHttpJson(method, host, port, urlPath, body, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const data = body ? Buffer.from(JSON.stringify(body)) : null;
+    const req = http.request({
+      host, port, path: urlPath, method, timeout: timeoutMs,
+      headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}
+    }, res => {
+      let d = '';
+      res.setEncoding('utf8');
+      res.on('data', c => (d += c));
+      res.on('end', () => {
+        let j = null;
+        try { j = JSON.parse(d) } catch {}
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(j || {});
+        else reject(new Error((j && (j.error || j.message)) || ('HTTP ' + res.statusCode)));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('连接服务器超时')));
+    req.on('error', (e) => {
+      if (e.code === 'ECONNREFUSED') return reject(new Error('无法连接到服务器，请检查地址和端口'));
+      if (e.code === 'ETIMEDOUT') return reject(new Error('连接服务器超时'));
+      reject(new Error(e.message || '网络错误'));
+    });
+    if (data) req.write(data);
+    req.end();
+  });
+}
+
+async function mpGetRelayPort(entry) {
+  try {
+    const st = await mpHttpJson('GET', entry.host, entry.port, '/api/public/status?serverId=' + encodeURIComponent(entry.serverId), null, 5000);
+    if (st && st.relayPort) return st.relayPort;
+  } catch {}
+  return 6667;
+}
+
+function mpSendFrame(sock, type, stream, payload) {
+  if (!sock || sock.destroyed) return;
+  const body = payload || Buffer.alloc(0);
+  const head = Buffer.allocUnsafe(9);
+  head[0] = type;
+  head.writeUInt32BE(stream >>> 0, 1);
+  head.writeUInt32BE(body.length, 5);
+  try { sock.write(Buffer.concat([head, body])) } catch {}
+}
+
+function mpAttachFrames(sock, initial, onFrame, onClose) {
+  let buf = initial && initial.length ? Buffer.from(initial) : Buffer.alloc(0);
+  let closed = false;
+  const processBuf = () => {
+    while (buf.length >= 9) {
+      const type = buf[0];
+      const stream = buf.readUInt32BE(1);
+      const len = buf.readUInt32BE(5);
+      if (len > 8 * 1024 * 1024) { try { sock.destroy() } catch {}; return }
+      if (buf.length < 9 + len) return;
+      const payload = buf.subarray(9, 9 + len);
+      buf = buf.subarray(9 + len);
+      try { onFrame(type, stream, payload) } catch (e) { console.error('[mp] frame error:', e.message) }
+    }
+  };
+  sock.on('data', chunk => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    processBuf();
+  });
+  sock.on('close', () => {
+    if (closed) return;
+    closed = true;
+    try { onClose() } catch {}
+  });
+  sock.on('error', () => {});
+  try { sock.resume() } catch {}
+  processBuf();
+}
+
+function mpHandshake(sock, msg, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    let buf = Buffer.alloc(0);
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { sock.destroy() } catch {}
+      reject(new Error('连接中继服务器超时'));
+    }, timeoutMs);
+    const onError = (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      reject(new Error(e.code === 'ECONNREFUSED' ? '无法连接中继服务器，请检查服务器端口是否放行' : (e.message || '网络错误')));
+    };
+    const onData = (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      const idx = buf.indexOf(10);
+      if (idx === -1) return;
+      done = true;
+      clearTimeout(timer);
+      try { sock.pause() } catch {}
+      sock.removeListener('data', onData);
+      sock.removeListener('error', onError);
+      sock.on('error', () => {});
+      const line = buf.subarray(0, idx).toString('utf8');
+      const rest = buf.subarray(idx + 1);
+      let j;
+      try { j = JSON.parse(line) } catch { return reject(new Error('中继服务器响应异常')) }
+      if (j.t === 'error') return reject(new Error(j.error || '中继服务器拒绝连接'));
+      resolve({ msg: j, rest });
+    };
+    sock.on('data', onData);
+    sock.on('error', onError);
+    sock.write(JSON.stringify(msg) + '\n');
+  });
+}
+
+function mpDiscoverLanPort(timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    let sock = null;
+    const finish = (port) => {
+      if (done) return;
+      done = true;
+      try { sock && sock.close() } catch {}
+      resolve(port || null);
+    };
+    try { sock = nodeDgram.createSocket({ type: 'udp4', reuseAddr: true }) } catch { return resolve(null) }
+    sock.on('message', (msg) => {
+      const m = /\[AD\](\d+)\[\/AD\]/.exec(msg.toString('utf8'));
+      if (m) finish(parseInt(m[1], 10));
+    });
+    sock.on('error', () => finish(null));
+    try {
+      sock.bind(4445, () => {
+        try { sock.addMembership('224.0.2.60') } catch (e) { console.error('[mp] multicast join failed:', e.message) }
+      });
+    } catch { finish(null) }
+    setTimeout(() => finish(null), timeoutMs);
+  });
+}
+
+function mpStartLanBroadcast(port, label) {
+  try {
+    const sock = nodeDgram.createSocket({ type: 'udp4', reuseAddr: true });
+    const payload = Buffer.from('[MOTD]' + label + '[/MOTD][AD]' + port + '[/AD]');
+    const send = () => { try { sock.send(payload, 0, payload.length, 4445, '224.0.2.60') } catch {} };
+    sock.on('error', () => {});
+    sock.bind(() => {
+      try { sock.setMulticastTTL(1) } catch {}
+      send();
+    });
+    const timer = setInterval(send, 1500);
+    mpRelay.broadcast = { sock, timer };
+  } catch (e) { console.error('[mp] lan broadcast failed:', e.message) }
+}
+
+function mpNotifyRelay(data) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mp:relayStatus', data);
+}
+
+function mpResetRelay() {
+  const st = mpRelay;
+  mpRelay = { role: null, serverId: '', socket: null, server: null, room: '', lanPort: 0, localPort: 0, broadcast: null, peers: new Map(), localClient: null };
+  if (st.broadcast) {
+    clearInterval(st.broadcast.timer);
+    try { st.broadcast.sock.close() } catch {}
+  }
+  for (const s of st.peers.values()) { try { s.destroy() } catch {} }
+  if (st.localClient) { try { st.localClient.destroy() } catch {} }
+  if (st.server) { try { st.server.close() } catch {} }
+  if (st.socket) { try { st.socket.destroy() } catch {} }
+}
+
+function mpRelayStop() {
+  const wasRunning = !!mpRelay.role;
+  mpResetRelay();
+  if (wasRunning) mpNotifyRelay({ running: false });
+}
+
+async function mpRelayHost(serverId, playerName) {
+  const entry = mpServers.find(s => s.serverId === serverId);
+  if (!entry) throw new Error('请先在「我的服务器」中添加该服务器');
+  mpResetRelay();
+
+  const lanPort = await mpDiscoverLanPort(15000);
+  if (!lanPort) throw new Error('未检测到 Minecraft 局域网世界，请先在游戏中「对局域网开放」再创建房间');
+
+  const relayPort = await mpGetRelayPort(entry);
+  const sock = nodeNet.connect({ host: entry.host, port: relayPort });
+  let hs;
+  try {
+    hs = await mpHandshake(sock, { t: 'host', serverId: entry.serverId, phone: entry.phone, token: entry.token, name: playerName || '' });
+  } catch (e) {
+    try { sock.destroy() } catch {}
+    throw e;
+  }
+  if (hs.msg.t !== 'host-ok' || !hs.msg.room) {
+    try { sock.destroy() } catch {}
+    throw new Error(hs.msg.error || '中继服务器未返回房间');
+  }
+
+  mpRelay = { role: 'host', serverId: entry.serverId, socket: sock, server: null, room: hs.msg.room, lanPort, localPort: 0, broadcast: null, peers: new Map(), localClient: null };
+
+  mpAttachFrames(sock, hs.rest, (type, stream, payload) => {
+    if (type === 0) {
+      const peer = mpRelay.peers.get(stream);
+      if (peer && !peer.destroyed) { try { peer.write(payload) } catch {} }
+    } else if (type === 1) {
+      const prev = mpRelay.peers.get(stream);
+      if (prev) { try { prev.destroy() } catch {}; mpRelay.peers.delete(stream) }
+      const peer = nodeNet.connect({ host: '127.0.0.1', port: lanPort });
+      mpRelay.peers.set(stream, peer);
+      peer.on('data', (d) => mpSendFrame(sock, 0, stream, d));
+      peer.on('close', () => {
+        mpSendFrame(sock, 2, stream);
+        mpRelay.peers.delete(stream);
+      });
+      peer.on('error', () => {
+        mpSendFrame(sock, 2, stream);
+        mpRelay.peers.delete(stream);
+      });
+    } else if (type === 2) {
+      const peer = mpRelay.peers.get(stream);
+      if (peer) { try { peer.destroy() } catch {}; mpRelay.peers.delete(stream) }
+    }
+  }, () => {
+    if (mpRelay.socket === sock) {
+      mpResetRelay();
+      mpNotifyRelay({ running: false });
+    }
+  });
+
+  mpNotifyRelay({ running: true, role: 'host', room: hs.msg.room, lanPort, localPort: 0 });
+  return { ok: true, room: hs.msg.room, lanPort };
+}
+
+async function mpRelayJoin(serverId, roomCode) {
+  const entry = mpServers.find(s => s.serverId === serverId);
+  if (!entry) throw new Error('请先在「我的服务器」中添加该服务器');
+  const room = String(roomCode || '').trim().toUpperCase();
+  if (!room) throw new Error('请输入房间码');
+  mpResetRelay();
+
+  const relayPort = await mpGetRelayPort(entry);
+  const sock = nodeNet.connect({ host: entry.host, port: relayPort });
+  let hs;
+  try {
+    hs = await mpHandshake(sock, { t: 'join', serverId: entry.serverId, phone: entry.phone, token: entry.token, room });
+  } catch (e) {
+    try { sock.destroy() } catch {}
+    throw e;
+  }
+  if (hs.msg.t !== 'join-ok') {
+    try { sock.destroy() } catch {}
+    throw new Error(hs.msg.error || '加入房间失败');
+  }
+  const stream = hs.msg.stream >>> 0;
+
+  const localServer = nodeNet.createServer((client) => {
+    if (mpRelay.localClient) { try { client.destroy() } catch {}; return }
+    mpRelay.localClient = client;
+    if (mpRelay.localReady) mpSendFrame(sock, 1, stream);
+    else mpRelay.localReady = true;
+    client.on('data', (d) => mpSendFrame(sock, 0, stream, d));
+    client.on('close', () => {
+      if (mpRelay.localClient === client) mpRelay.localClient = null;
+      mpSendFrame(sock, 2, stream);
+    });
+    client.on('error', () => {});
+  });
+  mpRelay = { role: 'guest', serverId: entry.serverId, socket: sock, server: localServer, room: hs.msg.room || room, lanPort: 0, localPort: 0, broadcast: null, peers: new Map(), localClient: null, localReady: false };
+  try {
+    await new Promise((resolve, reject) => {
+      localServer.once('error', reject);
+      localServer.listen(0, '127.0.0.1', resolve);
+    });
+  } catch (e) {
+    try { sock.destroy() } catch {}
+    mpResetRelay();
+    throw e;
+  }
+  const localPort = localServer.address().port;
+  mpRelay.localPort = localPort;
+
+  mpAttachFrames(sock, hs.rest, (type, _stream, payload) => {
+    if (type === 0 && mpRelay.localClient && !mpRelay.localClient.destroyed) {
+      try { mpRelay.localClient.write(payload) } catch {}
+    } else if (type === 2) {
+      if (mpRelay.localClient) {
+        try { mpRelay.localClient.destroy() } catch {}
+        mpRelay.localClient = null;
+      }
+    }
+  }, () => {
+    if (mpRelay.socket === sock) {
+      mpResetRelay();
+      mpNotifyRelay({ running: false });
+    }
+  });
+  mpStartLanBroadcast(localPort, 'Wanshuang ' + (hs.msg.room || room));
+
+  mpNotifyRelay({ running: true, role: 'guest', room: hs.msg.room || room, localPort });
+  return { ok: true, room: hs.msg.room || room, localPort };
+}
+
+function mpStartServerPolling() {
+  if (mpPollTimer) clearInterval(mpPollTimer);
+  const tick = async () => {
+    const out = [];
+    for (const s of mpServers) {
+      try {
+        const st = await mpHttpJson('GET', s.host, s.port, '/api/public/status?serverId=' + encodeURIComponent(s.serverId), null, 5000);
+        out.push({ id: s.id, online: true, users: st.users || 0, rooms: st.rooms || 0, name: st.serverName || s.name, relayPort: st.relayPort || 6667 });
+      } catch {
+        out.push({ id: s.id, online: false, users: 0, rooms: 0 });
+      }
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mp:serversStatus', out);
+  };
+  tick();
+  mpPollTimer = setInterval(tick, 5000);
+}
+
+ipcMain.handle('mp:servers:list', () => mpServers.map(mpPublicServer));
+
+ipcMain.handle('mp:servers:startPolling', () => { mpStartServerPolling(); return true });
+
+ipcMain.handle('mp:servers:sendCode', async (_, opts) => {
+  try {
+    const { host, port } = mpNormAddress(opts.address);
+    const r = await mpHttpJson('POST', host, port, '/api/bind/send', {
+      serverId: String(opts.serverId || '').trim(),
+      phone: String(opts.phone || '').trim(),
+    });
+    return { ok: true, devMode: !!r.devMode };
+  } catch (e) { return { ok: false, error: e.message } }
+});
+
+ipcMain.handle('mp:servers:add', async (_, opts) => {
+  try {
+    const { host, port } = mpNormAddress(opts.address);
+    const serverId = String(opts.serverId || '').trim().toUpperCase();
+    const phone = String(opts.phone || '').trim();
+    if (!serverId) throw new Error('请输入服务器 ID');
+    if (!/^1[3-9]\d{9}$/.test(phone)) throw new Error('手机号格式不正确');
+    const r = await mpHttpJson('POST', host, port, '/api/bind/verify', {
+      serverId, phone, code: String(opts.code || '').trim(), device: require('os').hostname(),
+    });
+    if (!r.ok || !r.token) throw new Error(r.error || '验证失败');
+    const id = host + ':' + port + '|' + serverId;
+    const entry = {
+      id, address: host + ':' + port, host, port, serverId, phone,
+      token: r.token, name: r.serverName || '我的服务器', addedAt: Date.now(),
+    };
+    mpServers = mpServers.filter(s => s.id !== id);
+    mpServers.unshift(entry);
+    mpSaveServers();
+    mpStartServerPolling();
+    return { ok: true, server: mpPublicServer(entry) };
+  } catch (e) { return { ok: false, error: e.message } }
+});
+
+ipcMain.handle('mp:servers:remove', (_, id) => {
+  const entry = mpServers.find(s => s.id === id);
+  if (entry && mpRelay.role && mpRelay.serverId === entry.serverId) mpRelayStop();
+  mpServers = mpServers.filter(s => s.id !== id);
+  mpSaveServers();
+  return { ok: true };
+});
+
+ipcMain.handle('mp:relay:host', async (_, opts) => {
+  try { return await mpRelayHost(String(opts.serverId || ''), opts.playerName || '') }
+  catch (e) { return { ok: false, error: e.message } }
+});
+
+ipcMain.handle('mp:relay:join', async (_, opts) => {
+  try { return await mpRelayJoin(String(opts.serverId || ''), opts.room || '') }
+  catch (e) { return { ok: false, error: e.message } }
+});
+
+ipcMain.handle('mp:relay:stop', () => { mpRelayStop(); return { ok: true } });
 
 // ── Music Search ──
 ipcMain.handle('music:search', async (_, { query, platform }) => {

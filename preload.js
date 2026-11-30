@@ -115,6 +115,18 @@ contextBridge.exposeInMainWorld('wsl', {
   etQR: (text) => ipcRenderer.invoke('et:qr', text),
   onEtStatus: (cb) => { ipcRenderer.on('et:status', (_, s) => cb(s)) },
 
+  // ── 自建中继服务器（我的服务器） ──
+  mpServersList: () => ipcRenderer.invoke('mp:servers:list'),
+  mpServersStartPolling: () => ipcRenderer.invoke('mp:servers:startPolling'),
+  mpServersSendCode: (o) => ipcRenderer.invoke('mp:servers:sendCode', o),
+  mpServersAdd: (o) => ipcRenderer.invoke('mp:servers:add', o),
+  mpServersRemove: (id) => ipcRenderer.invoke('mp:servers:remove', id),
+  onMpServersStatus: (cb) => { ipcRenderer.on('mp:serversStatus', (_, d) => cb(d)) },
+  mpRelayHost: (o) => ipcRenderer.invoke('mp:relay:host', o),
+  mpRelayJoin: (o) => ipcRenderer.invoke('mp:relay:join', o),
+  mpRelayStop: () => ipcRenderer.invoke('mp:relay:stop'),
+  onMpRelayStatus: (cb) => { ipcRenderer.on('mp:relayStatus', (_, d) => cb(d)) },
+
   // ── Music ──
   musicStart: () => ipcRenderer.invoke('music:start'),
   musicStop: () => ipcRenderer.invoke('music:stop'),
