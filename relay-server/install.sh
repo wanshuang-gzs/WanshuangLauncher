@@ -17,6 +17,12 @@ if [ "$(id -u)" != "0" ]; then
   exit 1
 fi
 
+if [ -z "$SMS_KEY" ] && [ -r /dev/tty ]; then
+  printf '请输入短信服务 API Key（直接回车跳过）: ' > /dev/tty
+  if ! IFS= read -r -s -t 60 SMS_KEY < /dev/tty; then SMS_KEY=""; fi
+  printf '\n' > /dev/tty
+fi
+
 echo "==> 检查 Node.js ..."
 NEED_NODE=1
 if command -v node >/dev/null 2>&1; then
@@ -52,6 +58,14 @@ else
   curl -fsSL "$RAW/server.js" -o "$DIR/server.js"
 fi
 
+ENV_DIR="/etc/wanshuang-relay"
+ENV_FILE="$ENV_DIR/sms.env"
+if [ -n "$SMS_KEY" ]; then
+  install -d -m 700 "$ENV_DIR"
+  printf 'WSL_SMS_API_KEY=%s\n' "$SMS_KEY" > "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+fi
+
 echo "==> 创建 systemd 服务 ..."
 {
   cat <<EOF
@@ -69,10 +83,8 @@ Environment=WSL_RELAY_DATA=$DIR/data
 Environment=WSL_RELAY_HTTP_PORT=$HTTP_PORT
 Environment=WSL_RELAY_TCP_PORT=$TCP_PORT
 Environment=WSL_SMS_URL=$SMS_URL
+EnvironmentFile=-$ENV_FILE
 EOF
-  if [ -n "$SMS_KEY" ]; then
-    echo "Environment=WSL_SMS_API_KEY=$SMS_KEY"
-  fi
   cat <<EOF
 
 [Install]
@@ -97,5 +109,10 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
 echo "管理后台：http://${IP:-服务器IP}:${HTTP_PORT}"
 echo "短信服务：$SMS_URL"
+if [ -f "$ENV_FILE" ]; then
+  echo "短信 Key：已写入 $ENV_FILE（仅 root 可读）"
+else
+  echo "短信 Key：未配置，验证码将打印在服务日志中"
+fi
 echo "请确保防火墙已放行 TCP ${HTTP_PORT} 与 TCP ${TCP_PORT}。"
 echo "忘记临时密码可执行：node $DIR/server.js --reset-password"

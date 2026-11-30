@@ -1,6 +1,7 @@
 ﻿# 晚霜联机中继服务器 · Windows 一键安装
 # 以管理员身份打开 PowerShell 运行：
 # irm https://raw.githubusercontent.com/wanshuang-gzs/WanshuangLauncher/main/relay-server/install.ps1 | iex
+# 安装过程中会提示输入短信服务 API Key，Key 不会出现在命令或日志中。
 
 $ErrorActionPreference = 'Stop'
 
@@ -16,6 +17,17 @@ $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIde
 if (-not $isAdmin) {
   Write-Host '请以管理员身份运行 PowerShell 后再执行本脚本。' -ForegroundColor Red
   exit 1
+}
+
+if (-not $SmsKey) {
+  try {
+    $secure = Read-Host '请输入短信服务 API Key（直接回车跳过）' -AsSecureString
+    if ($secure.Length -gt 0) {
+      $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+      try { $SmsKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+      finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    }
+  } catch { $SmsKey = $null }
 }
 
 Write-Host '==> 检查 Node.js ...'
@@ -51,6 +63,11 @@ if ($localServer -and (Test-Path $localServer)) {
 
 Write-Host '==> 注册开机自启任务 ...'
 $cmdFile = Join-Path $Dir 'start-relay.cmd'
+$keyFile = Join-Path $Dir 'data\sms.key'
+if ($SmsKey) {
+  Set-Content -Path $keyFile -Value $SmsKey -NoNewline -Encoding ASCII
+  icacls $keyFile /inheritance:r /grant:r '*S-1-5-18:(R)' '*S-1-5-32-544:(R)' | Out-Null
+}
 $cmdLines = @(
   '@echo off',
   "set WSL_RELAY_DATA=$Dir\data",
@@ -58,7 +75,7 @@ $cmdLines = @(
   "set WSL_RELAY_TCP_PORT=$TcpPort",
   "set WSL_SMS_URL=$SmsUrl"
 )
-if ($SmsKey) { $cmdLines += "set WSL_SMS_API_KEY=$SmsKey" }
+if (Test-Path $keyFile) { $cmdLines += 'for /f "usebackq delims=" %%a in ("' + $keyFile + '") do set "WSL_SMS_API_KEY=%%a"' }
 $cmdLines += "`"$nodePath`" `"$(Join-Path $Dir 'server.js')`""
 Set-Content -Path $cmdFile -Value $cmdLines -Encoding ASCII
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$cmdFile`"" -WorkingDirectory $Dir
@@ -87,5 +104,10 @@ if (Test-Path $logFile) {
 Write-Host ''
 Write-Host "管理后台：http://本机IP:$HttpPort"
 Write-Host "短信服务：$SmsUrl"
+if (Test-Path $keyFile) {
+  Write-Host "短信 Key：已写入 $keyFile（仅 SYSTEM/管理员可读）"
+} else {
+  Write-Host '短信 Key：未配置，验证码将打印在服务日志中'
+}
 Write-Host "请确保防火墙/安全组已放行 TCP $HttpPort 与 TCP $TcpPort。"
 Write-Host "忘记临时密码可执行：node `"$Dir\server.js`" --reset-password"
