@@ -121,6 +121,8 @@ contextBridge.exposeInMainWorld('wsl', {
   mpServersSendCode: (o) => ipcRenderer.invoke('mp:servers:sendCode', o),
   mpServersAdd: (o) => ipcRenderer.invoke('mp:servers:add', o),
   mpServersRemove: (id) => ipcRenderer.invoke('mp:servers:remove', id),
+  accountMe: () => ipcRenderer.invoke('account:me'),
+  accountLogout: () => ipcRenderer.invoke('account:logout'),
   onMpServersStatus: (cb) => { ipcRenderer.on('mp:serversStatus', (_, d) => cb(d)) },
   mpRelayHost: (o) => ipcRenderer.invoke('mp:relay:host', o),
   mpRelayJoin: (o) => ipcRenderer.invoke('mp:relay:join', o),

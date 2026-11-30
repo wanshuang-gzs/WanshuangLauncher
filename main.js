@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, dialog, shell, nativeImage, net } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog, shell, nativeImage, net, safeStorage } = require('electron');
 const path = require('path');
 const { spawn, execSync } = require('child_process');
 const fs = require('fs');
@@ -16,6 +16,8 @@ app.setAppUserModelId(app.isPackaged
 // ── IM Server config (暂停使用，启用前请填入真实服务器地址) ──
 const IM_SERVER_URL = '';
 const IM_TOKEN_FILE = path.join(app.getPath('userData'), 'im_token.json');
+const ACCOUNT_FILE = path.join(app.getPath('userData'), 'account.json');
+const ACCOUNT_SERVICE_URL = process.env.WSL_ACCOUNT_URL || 'http://43.108.54.93:6666';
 
 const MINECRAFT_DIR = path.join(process.env.APPDATA || process.env.HOME, '.minecraft');
 const JAVA_RUNTIME_DIR = path.join(app.isPackaged ? app.getPath('userData') : __dirname, 'runtime', 'java');
@@ -2847,12 +2849,15 @@ function mpNormAddress(input) {
   return { host, port };
 }
 
-function mpHttpJson(method, host, port, urlPath, body, timeoutMs = 10000) {
+function mpHttpJson(method, host, port, urlPath, body, timeoutMs = 10000, extraHeaders = null) {
   return new Promise((resolve, reject) => {
     const data = body ? Buffer.from(JSON.stringify(body)) : null;
     const req = http.request({
       host, port, path: urlPath, method, timeout: timeoutMs,
-      headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}
+      headers: {
+        ...(data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}),
+        ...(extraHeaders || {}),
+      }
     }, res => {
       let d = '';
       res.setEncoding('utf8');
@@ -2861,7 +2866,11 @@ function mpHttpJson(method, host, port, urlPath, body, timeoutMs = 10000) {
         let j = null;
         try { j = JSON.parse(d) } catch {}
         if (res.statusCode >= 200 && res.statusCode < 300) resolve(j || {});
-        else reject(new Error((j && (j.error || j.message)) || ('HTTP ' + res.statusCode)));
+        else {
+          const err = new Error((j && (j.error || j.message)) || ('HTTP ' + res.statusCode));
+          err.statusCode = res.statusCode;
+          reject(err);
+        }
       });
     });
     req.on('timeout', () => req.destroy(new Error('连接服务器超时')));
@@ -2873,6 +2882,83 @@ function mpHttpJson(method, host, port, urlPath, body, timeoutMs = 10000) {
     if (data) req.write(data);
     req.end();
   });
+}
+
+function accountServiceAddress() {
+  const u = new URL(ACCOUNT_SERVICE_URL);
+  return { host: u.hostname, port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) };
+}
+
+function accountSave(token, account) {
+  const payload = JSON.stringify({ token, account });
+  let data;
+  try {
+    data = safeStorage.isEncryptionAvailable()
+      ? JSON.stringify({ enc: true, data: safeStorage.encryptString(payload).toString('base64') })
+      : JSON.stringify({ enc: false, data: payload });
+  } catch {
+    data = JSON.stringify({ enc: false, data: payload });
+  }
+  try { fs.writeFileSync(ACCOUNT_FILE, data, { mode: 0o600 }) } catch (e) { console.error('[account] save failed:', e.message) }
+}
+
+function accountLoad() {
+  try {
+    const wrapper = JSON.parse(fs.readFileSync(ACCOUNT_FILE, 'utf8'));
+    const payload = wrapper.enc ? safeStorage.decryptString(Buffer.from(wrapper.data, 'base64')) : wrapper.data;
+    const parsed = JSON.parse(payload);
+    return parsed && parsed.token ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function accountClear() {
+  try { fs.unlinkSync(ACCOUNT_FILE) } catch {}
+}
+
+async function accountSendCode(phone) {
+  const { host, port } = accountServiceAddress();
+  await mpHttpJson('POST', host, port, '/api/auth/send-code', { phone }, 15000);
+}
+
+async function accountLogin(phone, code) {
+  const { host, port } = accountServiceAddress();
+  const r = await mpHttpJson('POST', host, port, '/api/auth/login', { phone, code }, 15000);
+  if (!r.token) throw new Error('登录失败');
+  accountSave(r.token, r.account);
+  return r;
+}
+
+async function accountMe() {
+  const saved = accountLoad();
+  if (!saved) return null;
+  const { host, port } = accountServiceAddress();
+  try {
+    const r = await mpHttpJson('GET', host, port, '/api/auth/me', null, 8000, { Authorization: 'Bearer ' + saved.token });
+    if (r.account) {
+      accountSave(saved.token, r.account);
+      return r.account;
+    }
+    return null;
+  } catch (e) {
+    if (e.statusCode === 401) {
+      accountClear();
+      return null;
+    }
+    return saved.account || null;
+  }
+}
+
+async function accountLogout() {
+  const saved = accountLoad();
+  if (saved) {
+    try {
+      const { host, port } = accountServiceAddress();
+      await mpHttpJson('POST', host, port, '/api/auth/logout', null, 6000, { Authorization: 'Bearer ' + saved.token });
+    } catch {}
+  }
+  accountClear();
 }
 
 async function mpGetRelayPort(entry) {
@@ -3174,12 +3260,10 @@ ipcMain.handle('mp:servers:startPolling', () => { mpStartServerPolling(); return
 
 ipcMain.handle('mp:servers:sendCode', async (_, opts) => {
   try {
-    const { host, port } = mpNormAddress(opts.address);
-    const r = await mpHttpJson('POST', host, port, '/api/bind/send', {
-      serverId: String(opts.serverId || '').trim(),
-      phone: String(opts.phone || '').trim(),
-    });
-    return { ok: true, devMode: !!r.devMode };
+    const phone = String(opts.phone || '').trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) throw new Error('手机号格式不正确');
+    await accountSendCode(phone);
+    return { ok: true };
   } catch (e) { return { ok: false, error: e.message } }
 });
 
@@ -3190,10 +3274,19 @@ ipcMain.handle('mp:servers:add', async (_, opts) => {
     const phone = String(opts.phone || '').trim();
     if (!serverId) throw new Error('请输入服务器 ID');
     if (!/^1[3-9]\d{9}$/.test(phone)) throw new Error('手机号格式不正确');
-    const r = await mpHttpJson('POST', host, port, '/api/bind/verify', {
-      serverId, phone, code: String(opts.code || '').trim(), device: require('os').hostname(),
-    });
-    if (!r.ok || !r.token) throw new Error(r.error || '验证失败');
+    const code = String(opts.code || '').trim();
+    if (!/^\d{4,8}$/.test(code)) throw new Error('请输入验证码');
+    const login = await accountLogin(phone, code);
+    let r;
+    try {
+      r = await mpHttpJson('POST', host, port, '/api/bind/account', {
+        serverId, accountToken: login.token, device: require('os').hostname(),
+      });
+    } catch (e) {
+      if (e.statusCode === 401) accountClear();
+      throw e;
+    }
+    if (!r.ok || !r.token) throw new Error(r.error || '绑定失败');
     const id = host + ':' + port + '|' + serverId;
     const entry = {
       id, address: host + ':' + port, host, port, serverId, phone,
@@ -3205,6 +3298,16 @@ ipcMain.handle('mp:servers:add', async (_, opts) => {
     mpStartServerPolling();
     return { ok: true, server: mpPublicServer(entry) };
   } catch (e) { return { ok: false, error: e.message } }
+});
+
+ipcMain.handle('account:me', async () => {
+  try { return { ok: true, account: await accountMe() }; }
+  catch (e) { return { ok: false, error: e.message }; }
+});
+
+ipcMain.handle('account:logout', async () => {
+  await accountLogout();
+  return { ok: true };
 });
 
 ipcMain.handle('mp:servers:remove', (_, id) => {

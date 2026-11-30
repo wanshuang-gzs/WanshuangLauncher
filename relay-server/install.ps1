@@ -1,7 +1,7 @@
 ﻿# 晚霜联机中继服务器 · Windows 一键安装
 # 以管理员身份打开 PowerShell 运行：
 # irm https://raw.githubusercontent.com/wanshuang-gzs/WanshuangLauncher/main/relay-server/install.ps1 | iex
-# 安装过程中会提示输入短信服务 API Key，Key 不会出现在命令或日志中。
+# 安装过程中会提示输入旧版短信 API Key，可跳过；账号登录/绑定只需要服务地址。
 
 $ErrorActionPreference = 'Stop'
 
@@ -21,7 +21,7 @@ if (-not $isAdmin) {
 
 if (-not $SmsKey) {
   try {
-    $secure = Read-Host '请输入短信服务 API Key（直接回车跳过）' -AsSecureString
+    $secure = Read-Host '请输入旧版短信 API Key（账号绑定不需要，直接回车跳过）' -AsSecureString
     if ($secure.Length -gt 0) {
       $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
       try { $SmsKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }

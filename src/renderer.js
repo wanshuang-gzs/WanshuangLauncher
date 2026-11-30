@@ -358,7 +358,33 @@ function mpEscHtml(s) {
 async function mpInit() {
   try { mpServerList = await window.wsl.mpServersList() } catch { mpServerList = [] }
   mpRenderServers();
+  mpRefreshAccount();
   try { window.wsl.mpServersStartPolling() } catch {}
+}
+
+async function mpRefreshAccount() {
+  const text = $('mpAccountText');
+  const btn = $('mpAccountLogoutBtn');
+  if (!text) return;
+  let account = null;
+  try {
+    const r = await window.wsl.accountMe();
+    if (r && r.ok) account = r.account;
+  } catch {}
+  if (account && account.phone) {
+    text.textContent = '账号：' + String(account.phone).replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2');
+    if (btn) btn.style.display = '';
+  } else {
+    text.textContent = '未登录，添加服务器时自动创建账号';
+    if (btn) btn.style.display = 'none';
+  }
+}
+
+async function mpLogoutAccount() {
+  if (!confirm('确定退出当前账号吗？退出后添加服务器需要重新验证手机号。')) return;
+  try { await window.wsl.accountLogout() } catch {}
+  toast('已退出账号');
+  mpRefreshAccount();
 }
 
 function mpRenderServers() {
@@ -469,6 +495,7 @@ async function mpAddServer() {
     $('mpPhone').value = '';
     $('mpCode').value = '';
     toast('服务器已添加');
+    mpRefreshAccount();
     await mpInit();
   } else {
     mpSetAddMsg(r.error || '添加服务器失败');

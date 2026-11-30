@@ -18,7 +18,7 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 if [ -z "$SMS_KEY" ] && [ -r /dev/tty ]; then
-  printf '请输入短信服务 API Key（直接回车跳过）: ' > /dev/tty
+  printf '请输入旧版短信 API Key（账号绑定不需要，直接回车跳过）: ' > /dev/tty
   if ! IFS= read -r -s -t 60 SMS_KEY < /dev/tty; then SMS_KEY=""; fi
   printf '\n' > /dev/tty
 fi

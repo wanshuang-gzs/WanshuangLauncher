@@ -132,6 +132,10 @@ function smsConfigured() {
   return !!(s.baseUrl && s.apiKey);
 }
 
+function accountConfigured() {
+  return !!(config.smsService && config.smsService.baseUrl);
+}
+
 function callSmsService(pathname, payload) {
   return new Promise((resolve, reject) => {
     const base = String(config.smsService.baseUrl || '').replace(/\/+$/, '');
@@ -207,6 +211,42 @@ async function verifySmsCode(phone, code, scene) {
   if (rec.attempts > 6) { smsCodes.delete(phone); throw new Error('尝试次数过多，请重新获取验证码'); }
   if (String(code).trim() !== rec.code) throw new Error('验证码错误');
   smsCodes.delete(phone);
+}
+
+function fetchAccount(token) {
+  return new Promise((resolve, reject) => {
+    const base = String(config.smsService.baseUrl || '').replace(/\/+$/, '');
+    if (!base) return reject(new Error('未配置账号服务地址'));
+    const target = new URL(base + '/api/auth/me');
+    const transport = target.protocol === 'https:' ? https : http;
+    const req = transport.request({
+      hostname: target.hostname,
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      path: target.pathname + target.search,
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + token },
+      timeout: 12000,
+    }, res => {
+      let data = '';
+      res.on('data', chunk => (data += chunk));
+      res.on('end', () => {
+        let json;
+        try { json = JSON.parse(data); } catch { return reject(new Error('账号服务返回异常')); }
+        if (res.statusCode === 401) {
+          const err = new Error('登录已过期，请重新登录');
+          err.status = 401;
+          return reject(err);
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300 && json.ok && json.account) {
+          return resolve(json.account);
+        }
+        reject(new Error(json.error || ('账号服务错误 HTTP ' + res.statusCode)));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('账号服务超时')));
+    req.on('error', e => reject(new Error('账号服务网络错误: ' + e.message)));
+    req.end();
+  });
 }
 
 // ── 中继 ──
@@ -433,6 +473,7 @@ function adminStatus() {
     serverName: config.serverName,
     adminPhone: config.adminPhone,
     smsConfigured: smsConfigured(),
+    accountConfigured: accountConfigured(),
     smsBaseUrl: config.smsService.baseUrl,
     users: relayStats().users,
     rooms: relayStats().rooms,
@@ -450,6 +491,24 @@ function phoneAllowed(phone) {
   if (config.invites.some(i => i.phone === phone)) return true;
   if (config.bindings.some(b => b.phone === phone)) return true;
   return false;
+}
+
+function ensureBinding(phone, device) {
+  let binding = config.bindings.find(b => b.phone === phone);
+  if (!binding) {
+    binding = {
+      phone,
+      token: makeToken(),
+      role: phone === config.adminPhone ? 'admin' : 'member',
+      createdAt: Date.now(),
+      device: String(device || '').slice(0, 100),
+    };
+    config.bindings.push(binding);
+    config.invites = config.invites.filter(i => i.phone !== phone);
+    saveConfig();
+    log('新设备绑定成功: ' + maskPhone(phone));
+  }
+  return binding;
 }
 
 async function handleApi(req, res, pathname) {
@@ -510,20 +569,36 @@ async function handleApi(req, res, pathname) {
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: e.message });
     }
-    let binding = config.bindings.find(b => b.phone === phone);
-    if (!binding) {
-      binding = {
-        phone,
-        token: makeToken(),
-        role: phone === config.adminPhone ? 'admin' : 'member',
-        createdAt: Date.now(),
-        device: String(body.device || '').slice(0, 100),
-      };
-      config.bindings.push(binding);
-      config.invites = config.invites.filter(i => i.phone !== phone);
-      saveConfig();
-      log('新设备绑定成功: ' + maskPhone(phone));
+    const binding = ensureBinding(phone, body.device);
+    return sendJson(res, 200, {
+      ok: true,
+      token: binding.token,
+      serverId: config.serverId,
+      serverName: config.serverName,
+      phone,
+      role: binding.role,
+    });
+  }
+
+  if (pathname === '/api/bind/account' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    if (String(body.serverId || '') !== config.serverId) {
+      return sendJson(res, 404, { ok: false, error: '服务器 ID 不匹配' });
     }
+    const accountToken = String(body.accountToken || '').trim();
+    if (!accountToken) return sendJson(res, 400, { ok: false, error: '缺少账号凭证' });
+    let account;
+    try {
+      account = await fetchAccount(accountToken);
+    } catch (e) {
+      return sendJson(res, e.status || 502, { ok: false, error: e.message });
+    }
+    const phone = String(account.phone || '').trim();
+    if (!isValidPhone(phone)) return sendJson(res, 400, { ok: false, error: '账号手机号无效' });
+    if (!phoneAllowed(phone)) {
+      return sendJson(res, 403, { ok: false, error: '该手机号未被管理员邀请，请联系服务器管理员' });
+    }
+    const binding = ensureBinding(phone, body.device);
     return sendJson(res, 200, {
       ok: true,
       token: binding.token,
@@ -624,7 +699,7 @@ async function handleApi(req, res, pathname) {
     config.smsService.baseUrl = baseUrl;
     if (apiKey) config.smsService.apiKey = apiKey;
     saveConfig();
-    return sendJson(res, 200, { ok: true, smsConfigured: smsConfigured() });
+    return sendJson(res, 200, { ok: true, smsConfigured: smsConfigured(), accountConfigured: accountConfigured() });
   }
 
   if (pathname === '/api/server/config' && req.method === 'POST') {
@@ -766,9 +841,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
       </div>
       <label>服务地址</label>
       <input id="smsBaseUrl" placeholder="http://43.108.54.93:6666">
-      <label>API Key</label>
+      <label>旧版短信 API Key（可留空）</label>
       <input id="smsApiKey" type="password" placeholder="已配置时留空保持不变">
-      <div class="hint">所有中继服务器统一调用该短信认证服务，普通玩家无需配置。</div>
+      <div class="hint">账号登录与服务器绑定只需要服务地址；API Key 仅旧版短信发送接口使用，普通玩家无需配置。</div>
       <div class="msg" id="smsMsg"></div>
       <button style="margin-top:12px" onclick="saveSms()">保存短信配置</button>
     </div>
@@ -837,7 +912,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
     $('smsBaseUrl').value = status.smsBaseUrl || '';
     $('smsState').textContent = status.smsConfigured
       ? '短信认证服务已连接，验证码将通过统一服务发送。'
-      : '未配置短信认证服务，当前为开发模式：验证码打印在服务器终端。';
+      : (status.accountConfigured
+          ? '账号服务已连接，账号登录与服务器绑定可用；旧版短信 API Key 未配置。'
+          : '未配置短信认证服务，当前为开发模式：验证码打印在服务器终端。');
 
     var bl = $('bindingList');
     if (!status.bindings.length) bl.innerHTML = '<div class="hint">暂无绑定成员</div>';
@@ -916,10 +993,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
       apiKey: $('smsApiKey').value.trim()
     };
     if (!/^https?:\/\//i.test(cfg.baseUrl)) return showMsg('smsMsg', '请输入正确的服务地址');
-    if (!cfg.apiKey && !(status && status.smsConfigured)) return showMsg('smsMsg', '请输入 API Key');
     api('/api/sms/config', 'POST', cfg).then(function(r){
       $('smsApiKey').value = '';
-      showMsg('smsMsg', r.smsConfigured ? '短信服务配置已保存并生效' : '已保存，请补充 API Key', !!r.smsConfigured);
+      var msg = r.smsConfigured ? '短信服务配置已保存并生效' : (r.accountConfigured ? '账号服务已保存，账号登录/绑定可用；旧版短信未启用' : '已保存');
+      showMsg('smsMsg', msg, !!(r.smsConfigured || r.accountConfigured));
       refresh();
     }).catch(function(e){ showMsg('smsMsg', e.message); });
   };
@@ -980,7 +1057,8 @@ httpServer.listen(HTTP_PORT, '0.0.0.0', () => {
     ' 临时密码  : ' + config.tempPassword,
     ' 管理后台  : http://' + (ips[0] || '127.0.0.1') + ':' + HTTP_PORT,
     ' 中继端口  : ' + RELAY_PORT,
-    ' 短信状态  : ' + (smsConfigured() ? '短信认证服务已连接' : '开发模式（验证码输出到终端）'),
+    ' 账号服务  : ' + (accountConfigured() ? '已连接（账号登录/绑定可用）' : '未配置'),
+    ' 旧版短信  : ' + (smsConfigured() ? '已连接' : '开发模式（验证码输出到终端）'),
     '============================================',
     '',
   ];

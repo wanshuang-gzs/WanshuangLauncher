@@ -4,6 +4,7 @@ const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
 
 const CONFIG_PATH = process.env.WSL_SMS_CONFIG || '/opt/wanshuang-sms/config.json';
 const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
@@ -23,6 +24,133 @@ function log(msg) {
 
 function maskPhone(phone) {
   return phone.slice(0, 3) + '****' + phone.slice(7);
+}
+
+const DATA_DIR = process.env.WSL_SMS_DATA || path.join(path.dirname(CONFIG_PATH), 'data');
+const ACCOUNTS_PATH = path.join(DATA_DIR, 'accounts.json');
+const TOKEN_TTL = 30 * 24 * 60 * 60 * 1000;
+const DAILY_LIMIT = Number(sms.dailyLimit) || 500;
+const IP_HOURLY_LIMIT = Number(sms.ipHourlyLimit) || 10;
+
+let store = { accounts: {}, tokens: {}, daily: { date: '', count: 0 } };
+
+function saveStore() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    const tmp = ACCOUNTS_PATH + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(store), { mode: 0o600 });
+    fs.renameSync(tmp, ACCOUNTS_PATH);
+  } catch (err) {
+    log('accounts save failed: ' + err.message);
+  }
+}
+
+function cleanupTokens() {
+  const now = Date.now();
+  let changed = false;
+  for (const [hash, session] of Object.entries(store.tokens)) {
+    if (!session || session.expiresAt <= now) {
+      delete store.tokens[hash];
+      changed = true;
+    }
+  }
+  if (changed) saveStore();
+}
+
+function loadStore() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, 'utf8'));
+    store.accounts = parsed.accounts || {};
+    store.tokens = parsed.tokens || {};
+    store.daily = parsed.daily || { date: '', count: 0 };
+  } catch (err) {
+    if (err.code !== 'ENOENT') log('accounts load failed: ' + err.message);
+  }
+  cleanupTokens();
+}
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function findAccountByPhone(phone) {
+  return Object.values(store.accounts).find(a => a.phone === phone) || null;
+}
+
+function createAccount(phone) {
+  const account = { id: 'acc_' + crypto.randomBytes(8).toString('hex'), phone, createdAt: Date.now(), lastLoginAt: Date.now() };
+  store.accounts[account.id] = account;
+  return account;
+}
+
+function issueToken(accountId) {
+  const token = 'wsl_' + crypto.randomBytes(32).toString('hex');
+  store.tokens[hashToken(token)] = { accountId, createdAt: Date.now(), expiresAt: Date.now() + TOKEN_TTL };
+  saveStore();
+  return token;
+}
+
+function accountByToken(token) {
+  if (!token) return null;
+  const session = store.tokens[hashToken(token)];
+  if (!session || session.expiresAt <= Date.now()) return null;
+  return store.accounts[session.accountId] || null;
+}
+
+function revokeToken(token) {
+  if (!token) return;
+  delete store.tokens[hashToken(token)];
+  saveStore();
+}
+
+function bearerToken(req) {
+  const match = /^Bearer\s+(.+)$/i.exec(String(req.headers['authorization'] || ''));
+  return match ? match[1].trim() : '';
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function reserveDaily() {
+  const day = today();
+  if (store.daily.date !== day) store.daily = { date: day, count: 0 };
+  if (store.daily.count >= DAILY_LIMIT) {
+    const err = new Error('今日短信额度已用完');
+    err.status = 429;
+    throw err;
+  }
+  store.daily.count += 1;
+  return () => {
+    if (store.daily.date === day && store.daily.count > 0) {
+      store.daily.count -= 1;
+      saveStore();
+    }
+  };
+}
+
+const authSendIp = new Map();
+function checkAuthSendIp(ip) {
+  const now = Date.now();
+  let window = authSendIp.get(ip);
+  if (!window || window.reset <= now) {
+    window = { count: 0, reset: now + 3600000 };
+    authSendIp.set(ip, window);
+  }
+  window.count += 1;
+  return window.count <= IP_HOURLY_LIMIT;
+}
+
+const authLoginIp = new Map();
+function checkAuthLoginIp(ip) {
+  const now = Date.now();
+  let window = authLoginIp.get(ip);
+  if (!window || window.reset <= now) {
+    window = { count: 0, reset: now + 3600000 };
+    authLoginIp.set(ip, window);
+  }
+  window.count += 1;
+  return window.count <= 30;
 }
 
 // 同一手机号 60 秒内只能发送一次
@@ -97,6 +225,13 @@ function sendCode(phone) {
     return Promise.reject(err);
   }
   lastSent.set(phone, Date.now());
+  let rollback;
+  try {
+    rollback = reserveDaily();
+  } catch (err) {
+    lastSent.delete(phone);
+    return Promise.reject(err);
+  }
   return aliyunRpc('SendSmsVerifyCode', {
     PhoneNumber: phone,
     SignName: sms.signName,
@@ -110,8 +245,12 @@ function sendCode(phone) {
     CountryCode: '86',
     ReturnVerifyCode: false,
     AutoRetry: 1,
-  }).catch(err => {
+  }).then(json => {
+    saveStore();
+    return json;
+  }, err => {
     lastSent.delete(phone);
+    if (rollback) rollback();
     throw err;
   });
 }
@@ -188,8 +327,59 @@ async function handle(req, res) {
       ok: true,
       service: 'wanshuang-sms',
       smsConfigured: SMS_CONFIGURED,
+      accounts: Object.keys(store.accounts).length,
       uptime: Math.floor(process.uptime()),
     });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/send-code') {
+    if (!SMS_CONFIGURED) return sendJson(res, 503, { ok: false, error: '短信服务未配置' });
+    if (!checkAuthSendIp(ip)) return sendJson(res, 429, { ok: false, error: '请求过于频繁，请稍后再试' });
+    const body = await readBody(req);
+    const phone = String(body.phone || '').trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) return sendJson(res, 400, { ok: false, error: '手机号格式错误' });
+    await sendCode(phone);
+    log('auth send ok ' + maskPhone(phone));
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/login') {
+    if (!SMS_CONFIGURED) return sendJson(res, 503, { ok: false, error: '短信服务未配置' });
+    if (!checkAuthLoginIp(ip)) return sendJson(res, 429, { ok: false, error: '登录尝试过于频繁，请稍后再试' });
+    const body = await readBody(req);
+    const phone = String(body.phone || '').trim();
+    const code = String(body.code || '').trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) return sendJson(res, 400, { ok: false, error: '手机号格式错误' });
+    if (!/^\d{4,8}$/.test(code)) return sendJson(res, 400, { ok: false, error: '验证码格式错误' });
+    const verified = await verifyCode(phone, code);
+    if (!verified) return sendJson(res, 401, { ok: false, error: '验证码错误或已过期' });
+    let account = findAccountByPhone(phone);
+    const isNew = !account;
+    if (!account) account = createAccount(phone);
+    account.lastLoginAt = Date.now();
+    const token = issueToken(account.id);
+    saveStore();
+    log('auth login ' + (isNew ? 'new ' : '') + maskPhone(phone));
+    return sendJson(res, 200, {
+      ok: true,
+      token,
+      isNew,
+      account: { id: account.id, phone: account.phone, createdAt: account.createdAt },
+    });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/auth/me') {
+    const account = accountByToken(bearerToken(req));
+    if (!account) return sendJson(res, 401, { ok: false, error: '未登录或登录已过期' });
+    return sendJson(res, 200, {
+      ok: true,
+      account: { id: account.id, phone: account.phone, createdAt: account.createdAt, lastLoginAt: account.lastLoginAt },
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+    revokeToken(bearerToken(req));
+    return sendJson(res, 200, { ok: true });
   }
 
   if (!safeEqual(req.headers['x-api-key'] || '', API_KEY)) {
@@ -220,6 +410,17 @@ async function handle(req, res) {
 
   return sendJson(res, 404, { ok: false, error: 'not found' });
 }
+
+loadStore();
+setInterval(cleanupTokens, 60 * 60 * 1000).unref();
+setInterval(() => {
+  const now = Date.now();
+  for (const map of [authSendIp, authLoginIp]) {
+    for (const [key, window] of map) {
+      if (window.reset <= now) map.delete(key);
+    }
+  }
+}, 60 * 60 * 1000).unref();
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch(err => {

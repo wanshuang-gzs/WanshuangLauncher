@@ -41,6 +41,6 @@ Write-Host '[4/4] signtool sign...'
 & $signtool sign /tr http://timestamp.digicert.com /f $cert /fd sha256 /td sha256 /d 'Wanshuang Launcher' /p $certPwd (Join-Path $tmp 'package.msix')
 if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
 
-$out = Join-Path $dist 'Wanshuang Launcher 1.2.6.msix'
+$out = Join-Path $dist 'Wanshuang Launcher 1.2.7.msix'
 Copy-Item (Join-Path $tmp 'package.msix') $out -Force
 Write-Host "Done: $out"
