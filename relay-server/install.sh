@@ -17,12 +17,6 @@ if [ "$(id -u)" != "0" ]; then
   exit 1
 fi
 
-if [ -z "$SMS_KEY" ] && [ -r /dev/tty ]; then
-  printf '请输入旧版短信 API Key（账号绑定不需要，直接回车跳过）: ' > /dev/tty
-  if ! IFS= read -r -s -t 60 SMS_KEY < /dev/tty; then SMS_KEY=""; fi
-  printf '\n' > /dev/tty
-fi
-
 echo "==> 检查 Node.js ..."
 NEED_NODE=1
 if command -v node >/dev/null 2>&1; then

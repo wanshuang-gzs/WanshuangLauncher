@@ -213,6 +213,39 @@ async function verifySmsCode(phone, code, scene) {
   smsCodes.delete(phone);
 }
 
+function postAccountService(pathname, body) {
+  return new Promise((resolve, reject) => {
+    const base = String(config.smsService.baseUrl || '').replace(/\/+$/, '');
+    if (!base) return reject(new Error('未配置账号服务地址'));
+    const target = new URL(base + pathname);
+    const data = Buffer.from(JSON.stringify(body || {}));
+    const transport = target.protocol === 'https:' ? https : http;
+    const req = transport.request({
+      hostname: target.hostname,
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      path: target.pathname + target.search,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': data.length },
+      timeout: 15000,
+    }, res => {
+      let d = '';
+      res.on('data', c => (d += c));
+      res.on('end', () => {
+        let json;
+        try { json = JSON.parse(d); } catch { return reject(new Error('账号服务返回异常')); }
+        if (res.statusCode >= 200 && res.statusCode < 300) return resolve(json);
+        const err = new Error(json.error || ('账号服务错误 HTTP ' + res.statusCode));
+        err.status = res.statusCode;
+        reject(err);
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('账号服务超时')));
+    req.on('error', e => reject(new Error('账号服务网络错误: ' + e.message)));
+    req.write(data);
+    req.end();
+  });
+}
+
 function fetchAccount(token) {
   return new Promise((resolve, reject) => {
     const base = String(config.smsService.baseUrl || '').replace(/\/+$/, '');
@@ -625,10 +658,10 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, 400, { ok: false, error: '管理员手机号已绑定，无法更换' });
     }
     try {
-      const r = await sendSmsCode(phone, 'admin');
-      return sendJson(res, 200, { ok: true, devMode: r.devMode });
+      await postAccountService('/api/auth/send-code', { phone });
+      return sendJson(res, 200, { ok: true, devMode: false });
     } catch (e) {
-      return sendJson(res, 400, { ok: false, error: e.message });
+      return sendJson(res, e.status || 502, { ok: false, error: e.message });
     }
   }
 
@@ -639,11 +672,13 @@ async function handleApi(req, res, pathname) {
     if (config.adminPhone && config.adminPhone !== phone) {
       return sendJson(res, 400, { ok: false, error: '管理员手机号已绑定，无法更换' });
     }
+    let login;
     try {
-      await verifySmsCode(phone, body.code, 'admin');
+      login = await postAccountService('/api/auth/login', { phone, code: String(body.code || '').trim() });
     } catch (e) {
-      return sendJson(res, 400, { ok: false, error: e.message });
+      return sendJson(res, e.status === 401 ? 400 : (e.status || 502), { ok: false, error: e.message });
     }
+    if (!login.ok) return sendJson(res, 400, { ok: false, error: login.error || '验证码错误或已过期' });
     config.adminPhone = phone;
     let binding = config.bindings.find(b => b.phone === phone);
     if (!binding) {
