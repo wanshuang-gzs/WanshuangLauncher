@@ -413,11 +413,11 @@ function hostRelay(socket, rest, binding, msg) {
       const guest = room.guests.get(stream);
       if (guest) sendFrame(guest, FRAME_DATA, 0, payload);
     } else if (type === FRAME_CLOSE) {
+      // 只通知该玩家关闭对应的游戏连接（例如列表探测/重连），保留整个中继会话。
+      // 旧实现直接 end 客机 socket，会导致一次无害的探测断连把客机本地代理一起关掉，
+      // 之后游戏再连接就变成 Connection refused。
       const guest = room.guests.get(stream);
-      if (guest) {
-        try { guest.end(); } catch {}
-        room.guests.delete(stream);
-      }
+      if (guest) sendFrame(guest, FRAME_CLOSE, 0);
     }
   }, () => {
     log('房间已关闭: ' + code);

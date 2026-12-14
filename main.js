@@ -3120,6 +3120,7 @@ async function mpRelayHost(serverId, playerName) {
 
   const relayPort = await mpGetRelayPort(entry);
   const sock = nodeNet.connect({ host: entry.host, port: relayPort });
+  try { sock.setKeepAlive(true, 30000) } catch {}
   let hs;
   try {
     hs = await mpHandshake(sock, { t: 'host', serverId: entry.serverId, phone: entry.phone, token: entry.token, name: playerName || '' });
@@ -3134,6 +3135,28 @@ async function mpRelayHost(serverId, playerName) {
 
   mpRelay = { role: 'host', serverId: entry.serverId, socket: sock, server: null, room: hs.msg.room, lanPort, localPort: 0, broadcast: null, peers: new Map(), localClient: null };
 
+  const connectLanPeer = (stream, retry) => {
+    const peer = nodeNet.connect({ host: '127.0.0.1', port: mpRelay.lanPort });
+    mpRelay.peers.set(stream, peer);
+    peer.on('data', (d) => mpSendFrame(sock, 0, stream, d));
+    peer.on('close', () => {
+      if (mpRelay.peers.get(stream) === peer) { mpRelay.peers.delete(stream); mpSendFrame(sock, 2, stream); }
+    });
+    peer.on('error', (e) => {
+      if (mpRelay.peers.get(stream) !== peer) return;
+      mpRelay.peers.delete(stream);
+      if (retry && e && e.code === 'ECONNREFUSED' && mpRelay.role === 'host') {
+        // 局域网端口可能已变化（主机重新“对局域网开放”），重新探测后再试一次
+        mpDiscoverLanPort(15000).then((port) => {
+          if (port && mpRelay.role === 'host') { mpRelay.lanPort = port; connectLanPeer(stream, false); }
+          else mpSendFrame(sock, 2, stream);
+        }).catch(() => mpSendFrame(sock, 2, stream));
+        return;
+      }
+      mpSendFrame(sock, 2, stream);
+    });
+  };
+
   mpAttachFrames(sock, hs.rest, (type, stream, payload) => {
     if (type === 0) {
       const peer = mpRelay.peers.get(stream);
@@ -3141,17 +3164,7 @@ async function mpRelayHost(serverId, playerName) {
     } else if (type === 1) {
       const prev = mpRelay.peers.get(stream);
       if (prev) { try { prev.destroy() } catch {}; mpRelay.peers.delete(stream) }
-      const peer = nodeNet.connect({ host: '127.0.0.1', port: lanPort });
-      mpRelay.peers.set(stream, peer);
-      peer.on('data', (d) => mpSendFrame(sock, 0, stream, d));
-      peer.on('close', () => {
-        mpSendFrame(sock, 2, stream);
-        mpRelay.peers.delete(stream);
-      });
-      peer.on('error', () => {
-        mpSendFrame(sock, 2, stream);
-        mpRelay.peers.delete(stream);
-      });
+      connectLanPeer(stream, true);
     } else if (type === 2) {
       const peer = mpRelay.peers.get(stream);
       if (peer) { try { peer.destroy() } catch {}; mpRelay.peers.delete(stream) }
@@ -3176,6 +3189,7 @@ async function mpRelayJoin(serverId, roomCode) {
 
   const relayPort = await mpGetRelayPort(entry);
   const sock = nodeNet.connect({ host: entry.host, port: relayPort });
+  try { sock.setKeepAlive(true, 30000) } catch {}
   let hs;
   try {
     hs = await mpHandshake(sock, { t: 'join', serverId: entry.serverId, phone: entry.phone, token: entry.token, room });
@@ -3190,23 +3204,33 @@ async function mpRelayJoin(serverId, roomCode) {
   const stream = hs.msg.stream >>> 0;
 
   const localServer = nodeNet.createServer((client) => {
-    if (mpRelay.localClient) { try { client.destroy() } catch {}; return }
+    // 游戏可能先用服务器列表探测（status ping）再真正登录：
+    // 每条新连接都发送 FRAME_OPEN 让主机重建通道，并安全替换旧连接，
+    // 避免旧实现“第一条连接不开通道”导致数据被主机静默丢弃。
+    const prev = mpRelay.localClient;
+    if (prev && prev !== client) { try { prev.destroy() } catch {} }
     mpRelay.localClient = client;
-    if (mpRelay.localReady) mpSendFrame(sock, 1, stream);
-    else mpRelay.localReady = true;
+    mpSendFrame(sock, 1, stream);
     client.on('data', (d) => mpSendFrame(sock, 0, stream, d));
     client.on('close', () => {
-      if (mpRelay.localClient === client) mpRelay.localClient = null;
-      mpSendFrame(sock, 2, stream);
+      if (mpRelay.localClient === client) {
+        mpRelay.localClient = null;
+        mpSendFrame(sock, 2, stream);
+      }
     });
     client.on('error', () => {});
   });
-  mpRelay = { role: 'guest', serverId: entry.serverId, socket: sock, server: localServer, room: hs.msg.room || room, lanPort: 0, localPort: 0, broadcast: null, peers: new Map(), localClient: null, localReady: false };
+  mpRelay = { role: 'guest', serverId: entry.serverId, socket: sock, server: localServer, room: hs.msg.room || room, lanPort: 0, localPort: 0, broadcast: null, peers: new Map(), localClient: null };
+  // 固定优先使用 25565：游戏里“直接连接 127.0.0.1”永远有效，
+  // 不再因每次加入房间端口随机变化导致填旧端口被拒
+  const listenOn = (port) => new Promise((resolve, reject) => {
+    const onErr = (e) => { localServer.removeListener('error', onErr); reject(e); };
+    localServer.on('error', onErr);
+    localServer.listen(port, '127.0.0.1', () => { localServer.removeListener('error', onErr); resolve(); });
+  });
   try {
-    await new Promise((resolve, reject) => {
-      localServer.once('error', reject);
-      localServer.listen(0, '127.0.0.1', resolve);
-    });
+    try { await listenOn(25565); }
+    catch { await listenOn(0); }
   } catch (e) {
     try { sock.destroy() } catch {}
     mpResetRelay();
