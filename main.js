@@ -3057,9 +3057,17 @@ function mpDiscoverLanPort(timeoutMs) {
       try { sock && sock.close() } catch {}
       resolve(port || null);
     };
+    // 只认「本机」发出的 MC 局域网广播：
+    // 同一局域网内客机代理的「Wanshuang」广播、别的机器的 MC 世界都带 [AD]端口[/AD]，
+    // 不能错把它们当成主机自己的 MC 局域网端口
+    const localAddrs = new Set(['127.0.0.1', '::1']);
+    try { for (const list of Object.values(require('os').networkInterfaces())) for (const ni of list || []) if (ni.address) localAddrs.add(ni.address) } catch {}
     try { sock = nodeDgram.createSocket({ type: 'udp4', reuseAddr: true }) } catch { return resolve(null) }
-    sock.on('message', (msg) => {
-      const m = /\[AD\](\d+)\[\/AD\]/.exec(msg.toString('utf8'));
+    sock.on('message', (msg, rinfo) => {
+      const text = msg.toString('utf8');
+      if (text.includes('Wanshuang')) return;
+      if (rinfo && !localAddrs.has(rinfo.address)) return;
+      const m = /\[AD\](\d+)\[\/AD\]/.exec(text);
       if (m) finish(parseInt(m[1], 10));
     });
     sock.on('error', () => finish(null));
@@ -3221,12 +3229,14 @@ async function mpRelayJoin(serverId, roomCode) {
     client.on('error', () => {});
   });
   mpRelay = { role: 'guest', serverId: entry.serverId, socket: sock, server: localServer, room: hs.msg.room || room, lanPort: 0, localPort: 0, broadcast: null, peers: new Map(), localClient: null };
-  // 固定优先使用 25565：游戏里“直接连接 127.0.0.1”永远有效，
-  // 不再因每次加入房间端口随机变化导致填旧端口被拒
+  // 固定优先使用 25565，并绑定所有网卡（IPv4/IPv6 双栈）：
+  // - 游戏里“直接连接 127.0.0.1”永远有效；
+  // - 多人游戏 LAN 列表里的「Wanshuang 房间码」入口连接的是本机局域网 IP，也能进
+  //   （旧版只绑 127.0.0.1，点 LAN 入口必然 Connection refused）
   const listenOn = (port) => new Promise((resolve, reject) => {
     const onErr = (e) => { localServer.removeListener('error', onErr); reject(e); };
     localServer.on('error', onErr);
-    localServer.listen(port, '127.0.0.1', () => { localServer.removeListener('error', onErr); resolve(); });
+    localServer.listen(port, () => { localServer.removeListener('error', onErr); resolve(); });
   });
   try {
     try { await listenOn(25565); }
