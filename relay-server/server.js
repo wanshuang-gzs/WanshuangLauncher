@@ -3,7 +3,7 @@
 
 /**
  * 晚霜联机中继服务器
- * - 6666 端口：网页管理后台 + 绑定/状态 API
+ * - 8666 端口：网页管理后台 + 绑定/状态 API
  * - 6667 端口：游戏流量中继（TCP）
  *
  * 仅依赖 Node.js 18+ 内置模块，无需 npm install。
@@ -18,7 +18,7 @@ const os = require('os');
 const crypto = require('crypto');
 
 const VERSION = '1.0.0';
-const HTTP_PORT = parseInt(process.env.WSL_RELAY_HTTP_PORT || '6666', 10);
+const HTTP_PORT = parseInt(process.env.WSL_RELAY_HTTP_PORT || '8666', 10);
 const RELAY_PORT = parseInt(process.env.WSL_RELAY_TCP_PORT || '6667', 10);
 const DATA_DIR = process.env.WSL_RELAY_DATA || (process.platform === 'win32'
   ? path.join(process.env.PROGRAMDATA || path.join(os.homedir(), 'AppData', 'Local'), 'WanshuangRelay', 'data')

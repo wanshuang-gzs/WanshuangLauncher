@@ -5,7 +5,7 @@ set -euo pipefail
 
 RAW="${WSL_RELAY_RAW:-https://raw.githubusercontent.com/wanshuang-gzs/WanshuangLauncher/main/relay-server}"
 DIR="${WSL_RELAY_DIR:-/opt/wanshuang-relay}"
-HTTP_PORT="${WSL_RELAY_HTTP_PORT:-6666}"
+HTTP_PORT="${WSL_RELAY_HTTP_PORT:-8666}"
 TCP_PORT="${WSL_RELAY_TCP_PORT:-6667}"
 SERVICE="wanshuang-relay"
 SMS_URL="${WSL_SMS_URL:-http://43.108.54.93:6666}"

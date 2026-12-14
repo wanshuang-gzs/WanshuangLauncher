@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 
 $Raw = if ($env:WSL_RELAY_RAW) { $env:WSL_RELAY_RAW } else { 'https://raw.githubusercontent.com/wanshuang-gzs/WanshuangLauncher/main/relay-server' }
 $Dir = if ($env:WSL_RELAY_DIR) { $env:WSL_RELAY_DIR } else { Join-Path $env:ProgramData 'WanshuangRelay' }
-$HttpPort = if ($env:WSL_RELAY_HTTP_PORT) { $env:WSL_RELAY_HTTP_PORT } else { '6666' }
+$HttpPort = if ($env:WSL_RELAY_HTTP_PORT) { $env:WSL_RELAY_HTTP_PORT } else { '8666' }
 $TcpPort = if ($env:WSL_RELAY_TCP_PORT) { $env:WSL_RELAY_TCP_PORT } else { '6667' }
 $SmsUrl = if ($env:WSL_SMS_URL) { $env:WSL_SMS_URL } else { 'http://43.108.54.93:6666' }
 $SmsKey = $env:WSL_SMS_API_KEY
