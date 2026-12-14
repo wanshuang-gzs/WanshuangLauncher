@@ -17,7 +17,9 @@ app.setAppUserModelId(app.isPackaged
 const IM_SERVER_URL = '';
 const IM_TOKEN_FILE = path.join(app.getPath('userData'), 'im_token.json');
 const ACCOUNT_FILE = path.join(app.getPath('userData'), 'account.json');
-const ACCOUNT_SERVICE_URL = process.env.WSL_ACCOUNT_URL || 'http://43.108.54.93:6666';
+// 统一账号/短信服务地址。全项目端口约定：各服务器 HTTP API 统一 8666（6666 已废弃，
+// 短信服务仍保留 6666 兼容监听）；中继游戏流量 TCP 6667；客机本地代理 25565；MC 局域网发现 UDP 4445
+const ACCOUNT_SERVICE_URL = process.env.WSL_ACCOUNT_URL || 'http://43.108.54.93:8666';
 
 const MINECRAFT_DIR = path.join(process.env.APPDATA || process.env.HOME, '.minecraft');
 const JAVA_RUNTIME_DIR = path.join(app.isPackaged ? app.getPath('userData') : __dirname, 'runtime', 'java');
@@ -2844,7 +2846,7 @@ function mpNormAddress(input) {
   const m = s.match(/^\[?([^:\]]+)\]?(?::(\d+))?$/);
   if (!m || !m[1]) throw new Error('服务器地址无效');
   const host = m[1];
-  const port = m[2] ? parseInt(m[2], 10) : 6666;
+  const port = m[2] ? parseInt(m[2], 10) : 8666; // 中继 HTTP API 统一端口
   if (!(port > 0 && port < 65536)) throw new Error('端口无效');
   return { host, port };
 }

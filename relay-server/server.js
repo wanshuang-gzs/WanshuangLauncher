@@ -3,8 +3,13 @@
 
 /**
  * 晚霜联机中继服务器
- * - 8666 端口：网页管理后台 + 绑定/状态 API
- * - 6667 端口：游戏流量中继（TCP）
+ *
+ * 全项目端口约定：
+ * - 8666：本服务器网页管理后台 + 绑定/状态 API（各服务器 HTTP API 统一用 8666）
+ * - 6667：游戏流量中继（TCP）
+ * - 25565：客机启动器本地代理端口（游戏连 127.0.0.1 或 LAN 列表入口）
+ * - UDP 4445 / 组播 224.0.2.60：MC 局域网发现（协议常量）
+ * - 6666 已废弃（浏览器不安全端口），统一账号/短信服务仍保留其兼容监听
  *
  * 仅依赖 Node.js 18+ 内置模块，无需 npm install。
  */
@@ -59,7 +64,7 @@ function defaultConfig() {
     tempPassword: makeTempPassword(),
     adminPhone: '',
     smsService: {
-      baseUrl: process.env.WSL_SMS_URL || 'http://43.108.54.93:6666',
+      baseUrl: process.env.WSL_SMS_URL || 'http://43.108.54.93:8666',
       apiKey: process.env.WSL_SMS_API_KEY || '',
     },
     bindings: [],
@@ -1131,7 +1136,7 @@ button:focus-visible,input:focus-visible{outline:2px solid rgba(124,199,255,.7);
         <div class="settings-card service-card">
           <div class="settings-head"><h3>统一账号服务</h3><span class="pill ok-pill">账号绑定</span></div>
           <p class="sub" id="smsState">未配置时将使用开发模式：验证码打印在服务器终端。</p>
-          <div class="field"><label for="smsBaseUrl">服务地址</label><input id="smsBaseUrl" placeholder="http://43.108.54.93:6666"></div>
+          <div class="field"><label for="smsBaseUrl">服务地址</label><input id="smsBaseUrl" placeholder="http://43.108.54.93:8666"></div>
           <div class="field"><label for="smsApiKey">旧版短信 API Key（可留空）</label><input id="smsApiKey" type="password" placeholder="已配置时留空保持不变"></div>
           <div class="hint">账号登录与服务器绑定只需要服务地址；API Key 仅旧版短信发送接口使用，普通玩家无需配置。</div>
           <div class="msg" id="smsMsg"></div>

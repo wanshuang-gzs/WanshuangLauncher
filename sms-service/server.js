@@ -1,5 +1,16 @@
 'use strict';
 
+/**
+ * 晚霜统一账号 / 短信验证服务
+ *
+ * 全项目端口约定：
+ * - 8666：本服务 HTTP API 主端口（各服务器的 HTTP API 统一用 8666）
+ * - 6666：已废弃（浏览器不安全端口），仅保留兼容监听供旧版启动器/中继调用
+ *   （调用方均为服务端 Node HTTP，不受浏览器限制；可用 WSL_SMS_NO_LEGACY=1 关闭）
+ * - 中继服务器：8666 管理后台 / 6667 游戏流量 TCP
+ * - 客机启动器本地代理 25565 / MC 局域网发现 UDP 4445（组播 224.0.2.60）
+ */
+
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
@@ -8,7 +19,10 @@ const path = require('path');
 
 const CONFIG_PATH = process.env.WSL_SMS_CONFIG || '/opt/wanshuang-sms/config.json';
 const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-const PORT = Number(config.port) || 6666;
+// 主端口 8666；config 里若还是废弃的 6666，自动迁移到 8666（6666 仍保留兼容监听）
+const rawPort = Number(config.port) || 0;
+const PORT = (rawPort === 6666 || rawPort === 0) ? 8666 : rawPort;
+const LEGACY_PORT = 6666;
 const API_KEY = String(config.apiKey || '');
 const sms = config.sms || {};
 const SMS_CONFIGURED = !!(sms.accessKeyId && sms.accessKeySecret && sms.signName && sms.templateCode);
@@ -422,16 +436,24 @@ setInterval(() => {
   }
 }, 60 * 60 * 1000).unref();
 
-const server = http.createServer((req, res) => {
+const requestHandler = (req, res) => {
   handle(req, res).catch(err => {
     log('error ' + err.message);
     if (!res.headersSent) sendJson(res, err.status || 502, { ok: false, error: err.message });
   });
-});
+};
 
+const server = http.createServer(requestHandler);
 server.listen(PORT, '0.0.0.0', () => {
   log('wanshuang-sms listening on :' + PORT + ', smsConfigured=' + SMS_CONFIGURED);
 });
+
+// 6666 已废弃（浏览器不安全端口），仅为旧版启动器/中继保留兼容监听
+if (process.env.WSL_SMS_NO_LEGACY !== '1' && PORT === 8666) {
+  http.createServer(requestHandler).listen(LEGACY_PORT, '0.0.0.0', () => {
+    log('legacy port :' + LEGACY_PORT + ' listening (兼容旧版调用方)');
+  });
+}
 
 function shutdown() {
   server.close(() => process.exit(0));
