@@ -1,6 +1,6 @@
 {
   "name": "wanshuang-launcher",
-  "version": "1.2.10",
+  "version": "1.2.1",
   "description": "Wanshuang Launcher",
   "main": "main.js",
   "scripts": {
