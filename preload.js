@@ -128,31 +128,4 @@ contextBridge.exposeInMainWorld('wsl', {
   mpRelayJoin: (o) => ipcRenderer.invoke('mp:relay:join', o),
   mpRelayStop: () => ipcRenderer.invoke('mp:relay:stop'),
   onMpRelayStatus: (cb) => { ipcRenderer.on('mp:relayStatus', (_, d) => cb(d)) },
-
-  // ── Music ──
-  musicStart: () => ipcRenderer.invoke('music:start'),
-  musicStop: () => ipcRenderer.invoke('music:stop'),
-  musicControl: (action) => ipcRenderer.invoke('music:control', action),
-  musicSearch: (opts) => ipcRenderer.invoke('music:search', opts),
-  onMusicInfo: (cb) => { ipcRenderer.on('music:info', (_, d) => cb(d)) },
-
-  // ── IM ──
-  imRegister: (opts) => ipcRenderer.invoke('im:register', opts),
-  imLogin: (opts) => ipcRenderer.invoke('im:login', opts),
-  imLogout: () => ipcRenderer.invoke('im:logout'),
-  imConnect: () => ipcRenderer.invoke('im:connect'),
-  imDisconnect: () => ipcRenderer.invoke('im:disconnect'),
-  imMe: () => ipcRenderer.invoke('im:me'),
-  imFriendList: () => ipcRenderer.invoke('im:friends:list'),
-  imFriendSearch: (username) => ipcRenderer.invoke('im:friends:search', username),
-  imFriendAdd: (username) => ipcRenderer.invoke('im:friends:add', username),
-  imFriendRemove: (id) => ipcRenderer.invoke('im:friends:remove', id),
-  imChatSend: (to, text) => ipcRenderer.invoke('im:chat:send', { to, text }),
-  imChatHistory: (id) => ipcRenderer.invoke('im:chat:history', id),
-  imChatRead: (id) => ipcRenderer.invoke('im:chat:read', id),
-  imChatUnread: () => ipcRenderer.invoke('im:chat:unread'),
-  onImEvent: (cb) => {
-    const evs = ['connected', 'disconnected', 'error', 'kicked', 'friends:status', 'friend:status', 'friend:new', 'friend:removed', 'chat:message', 'chat:unread'];
-    evs.forEach(ev => ipcRenderer.on('im:' + ev, (_, d) => cb(ev, d)));
-  },
 });
