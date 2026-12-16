@@ -781,15 +781,13 @@ function doLaunchAnon() {
 async function initMirrorSelect() {
   const mirrors = await window.wsl.getMirrors();
   const sel = $('mirrorSelect');
-  const saved = parseInt(localStorage.getItem('wsl_mirror_idx')) || 0;
+  const saved = await window.wsl.getCurrentMirror();
   sel.innerHTML = mirrors.map((m, i) => `<option value="${i}">${m.name}</option>`).join('');
   sel.value = saved;
-  window.wsl.setMirror(saved);
 }
 
 function setMirror(val) {
   const idx = parseInt(val);
-  localStorage.setItem('wsl_mirror_idx', idx);
   window.wsl.setMirror(idx);
 }
 
@@ -1648,7 +1646,7 @@ async function speedTest() {
   try {
     const results = await window.wsl.speedTest();
     const mirrors = await window.wsl.getMirrors();
-    const sel = parseInt(localStorage.getItem('wsl_mirror_idx')) || 0;
+    const sel = await window.wsl.getCurrentMirror();
     el.innerHTML = results.map((r, i) => `
       <div class="mirror-item glass" onclick="selectMirror(${i})" style="cursor:pointer;${i === sel ? 'border-color:var(--accent)' : ''}">
         <div><span class="mirror-name">${mirrors[i]?.name || r.name}</span><br><span style="font-size:11px;color:var(--text3)">${mirrors[i]?.url || ''}</span></div>
@@ -1659,7 +1657,6 @@ async function speedTest() {
 }
 
 function selectMirror(idx) {
-  localStorage.setItem('wsl_mirror_idx', idx);
   window.wsl.setMirror(idx);
   $('mirrorSelect').value = idx;
   speedTest();

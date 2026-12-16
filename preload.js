@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('wsl', {
   launchGame: (config) => ipcRenderer.invoke('mc:launch', config),
 
   getMirrors: () => ipcRenderer.invoke('mc:getMirrors'),
+  getCurrentMirror: () => ipcRenderer.invoke('mc:getCurrentMirror'),
   setMirror: (val) => ipcRenderer.invoke('mc:setMirror', val),
   speedTest: () => ipcRenderer.invoke('mc:speedTest'),
 

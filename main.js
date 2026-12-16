@@ -23,7 +23,6 @@ const JAVA_RUNTIME_DIR = path.join(app.isPackaged ? app.getPath('userData') : __
 const MIRRORS = [
   { name: 'Official', url: 'https://piston-meta.mojang.com' },
   { name: 'BMCLAPI', url: 'https://bmclapi2.bangbang93.com' },
-  { name: 'MCBBS', url: 'https://download.mcbbs.net' },
   { name: 'MCIM', url: 'https://download.mcimirror.top' },
   { name: 'MC-SDK', url: 'https://mc-sdk.xinghai.dev' },
 ];
@@ -32,6 +31,22 @@ let mainWindow = null;
 let splashWin = null;
 let splashActive = false;
 let currentMirror = 0;
+// 镜像选择持久化到 userData/mirror.json，避免每次启动都重置为官方源
+const MIRROR_FILE = path.join(app.getPath('userData'), 'mirror.json');
+let mirrorProbed = false;
+try {
+  const saved = JSON.parse(fs.readFileSync(MIRROR_FILE, 'utf8'));
+  if (Number.isInteger(saved.idx) && saved.idx >= 0 && saved.idx < MIRRORS.length) { currentMirror = saved.idx; mirrorProbed = true }
+} catch {}
+function persistMirror() { try { fs.writeFileSync(MIRROR_FILE, JSON.stringify({ idx: currentMirror }), 'utf8') } catch {} }
+// 首次启动竞速探测：依次尝试各镜像，用第一个可用的
+async function probeMirror() {
+  if (mirrorProbed) return;
+  for (let i = 0; i < MIRRORS.length; i++) {
+    try { await httpGet(MIRRORS[i].url + '/mc/game/version_manifest_v2.json', null, 6000); currentMirror = i; break } catch {}
+  }
+  persistMirror();
+}
 let downloadQueue = [];
 
 const LOADER_MIRROR_PATHS = {
@@ -175,7 +190,7 @@ function createWindow() {
   } catch (e) { /* bot deps not installed */ }
 }
 
-app.whenReady().then(createSplash);
+app.whenReady().then(() => { createSplash(); probeMirror() });
 app.on('window-all-closed', () => { app.quit() });
 
 function loadConfig() {
@@ -540,7 +555,8 @@ function httpPostForm(url, data) {
 
 // ── Mirror ──
 ipcMain.handle('mc:getMirrors', () => MIRRORS.map(m => ({ ...m })));
-ipcMain.handle('mc:setMirror', (_, val) => { currentMirror = val; return true });
+ipcMain.handle('mc:setMirror', (_, val) => { if (Number.isInteger(val) && val >= 0 && val < MIRRORS.length) { currentMirror = val; persistMirror() } return true });
+ipcMain.handle('mc:getCurrentMirror', () => currentMirror);
 
 function mirrorUrl(path) {
   const m = MIRRORS[currentMirror];
@@ -550,10 +566,15 @@ function mirrorUrl(path) {
 
 // ── Versions ──
 ipcMain.handle('mc:fetchVersions', async () => {
-  try {
-    const data = await httpGet(mirrorUrl('/mc/game/version_manifest_v2.json'));
-    return (data?.versions || []).map(v => ({ id: v.id, type: v.type, time: v.time, releaseTime: v.releaseTime, url: v.url }));
-  } catch { return [] }
+  // 当前镜像失败时依次回退到其它镜像，避免单一源超时导致版本列表为空
+  const order = [currentMirror, ...MIRRORS.map((_, i) => i).filter(i => i !== currentMirror)];
+  for (const i of order) {
+    try {
+      const data = await httpGet(MIRRORS[i].url + '/mc/game/version_manifest_v2.json', null, 10000);
+      if (data?.versions?.length) return data.versions.map(v => ({ id: v.id, type: v.type, time: v.time, releaseTime: v.releaseTime, url: v.url }));
+    } catch {}
+  }
+  return [];
 });
 
 ipcMain.handle('mc:getLocalVersions', () => {
@@ -705,6 +726,10 @@ ipcMain.handle('mc:cancelQueue', (_, id) => {
 });
 
 // ── Modrinth API ──
+// 国内直连 api.modrinth.com 慢且偶发超时，失败自动重试一次，避免资源列表/详情静默为空
+async function modrinthGet(url) {
+  try { return await httpGet(url, null, 12000) } catch { return await httpGet(url, null, 12000) }
+}
 ipcMain.handle('mc:searchResources', async (_, opts) => {
   const { query, type, limit = 40, offset = 0 } = opts || {};
   const facets = [];
@@ -712,7 +737,7 @@ ipcMain.handle('mc:searchResources', async (_, opts) => {
   let url = `${MODRINTH_API}/search?limit=${limit}&offset=${offset}`;
   if (query) url += `&query=${encodeURIComponent(query)}`;
   if (facets.length) url += `&facets=${encodeURIComponent(JSON.stringify(facets))}`;
-  try { return await httpGet(url) } catch { return null }
+  try { return await modrinthGet(url) } catch { return null }
 });
 
 // ── Loaders ──
@@ -1318,11 +1343,11 @@ ipcMain.handle('mc:importModpack', async (_, filePath, opts) => {
 ipcMain.handle('mc:getResourceVersions', async (_, projectId, gameVersion) => {
   let url = `${MODRINTH_API}/project/${projectId}/version`;
   if (gameVersion) url += `?game_versions=["${gameVersion}"]`;
-  try { return await httpGet(url) } catch { return [] }
+  try { return await modrinthGet(url) } catch { return [] }
 });
 
 ipcMain.handle('mc:getResourceDetail', async (_, projectId) => {
-  try { return await httpGet(`${MODRINTH_API}/project/${projectId}`) } catch { return null }
+  try { return await modrinthGet(`${MODRINTH_API}/project/${projectId}`) } catch { return null }
 });
 
 // ── Translation ──
