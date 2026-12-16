@@ -851,9 +851,25 @@ function groupVersionsByList(list) {
   });
 }
 
+let verTypeFilter = 'all';
+function setVerTypeFilter(f) {
+  verTypeFilter = f;
+  ['all', 'release', 'snapshot', 'old'].forEach(k => {
+    const el = $('vtf-' + k);
+    if (el) el.className = 'btn btn-sm' + (k === f ? ' btn-primary' : '');
+  });
+  expandedMajor = null;
+  renderVersionGrid();
+}
+
 function renderVersionGrid() {
   const grid = $('versionGrid');
-  const shown = versions.filter(v => v.type === 'release' || v.type === 'loader');
+  const shown = versions.filter(v => {
+    if (verTypeFilter === 'release') return v.type === 'release' || v.type === 'loader';
+    if (verTypeFilter === 'snapshot') return v.type === 'snapshot';
+    if (verTypeFilter === 'old') return v.type === 'old_beta' || v.type === 'old_alpha';
+    return true;
+  });
   if (!shown || shown.length === 0) { grid.innerHTML = '<p class="empty-text">'+t('noVersions')+'</p>'; return }
   const groups = groupVersionsByList(shown);
   grid.innerHTML = groups.map(([major, subs]) => {
@@ -1171,12 +1187,15 @@ function getFilteredResources() {
   return resDataAll.filter(r => r.project_type === resType);
 }
 
+const RES_SOURCE_ORDER = ['modrinth', 'curseforge', 'both'];
+const RES_SOURCE_LABELS = { modrinth: 'Modrinth', curseforge: 'CurseForge', both: '双源合并' };
+
 function switchResSource() {
-  resSource = resSource === 'modrinth' ? 'curseforge' : 'modrinth';
+  const next = RES_SOURCE_ORDER[(RES_SOURCE_ORDER.indexOf(resSource) + 1) % RES_SOURCE_ORDER.length];
+  resSource = next;
   const btn = $('resSourceBtn');
-  const isMr = resSource === 'modrinth';
-  btn.textContent = isMr ? 'Modrinth' : 'CurseForge';
-  btn.className = 'btn btn-sm ' + (isMr ? 'modrinth' : 'curseforge');
+  btn.textContent = RES_SOURCE_LABELS[resSource];
+  btn.className = 'btn btn-sm ' + resSource;
   resPage = 0; resDataAll = []; resHasMore = true; loadResources(true);
 }
 
@@ -1281,6 +1300,32 @@ async function loadResources(reset) {
       resDataAll = reset ? hits : resDataAll.concat(hits);
       renderResourceGrid(getFilteredResources());
       if (reset) resPage = 1; else resPage++;
+    } else if (resSource === 'both' && reset && !q) {
+      // 双源浏览：Modrinth 各分类聚合 + CurseForge 各分类，一次加载完
+      const requests = [window.wsl.searchResources({ query: undefined, type: undefined, limit: 40, offset: 0 })];
+      for (const t of RESOURCE_TYPES) requests.push(window.wsl.searchResources({ query: undefined, type: t, limit: 40, offset: 0 }));
+      for (const t of RESOURCE_TYPES) requests.push(window.wsl.cfSearch({ type: t, limit: 40, offset: 0 }));
+      const results = await Promise.all(requests);
+      const allHits = [];
+      for (const r of results) allHits.push(...(Array.isArray(r) ? r : (r?.hits || [])));
+      resHasMore = false;
+      const seen = new Set();
+      resDataAll = allHits.filter(r => { const k = r.project_id; if (seen.has(k)) return false; seen.add(k); return true })
+        .sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+      renderResourceGrid(getFilteredResources());
+    } else if (resSource === 'both') {
+      // 双源搜索：同时查 Modrinth 与 CurseForge 并合并
+      const offset = resPage * 40;
+      const [mr, cf] = await Promise.all([
+        window.wsl.searchResources({ query: q || undefined, type: undefined, limit: 40, offset }),
+        window.wsl.cfSearch({ query: q || undefined, limit: 40, offset })
+      ]);
+      const mrHits = (mr && mr.hits) || [];
+      const cfHits = Array.isArray(cf) ? cf : [];
+      const hits = mrHits.concat(cfHits).sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+      if (mrHits.length < 40 && cfHits.length < 40) resHasMore = false;
+      resDataAll = reset ? hits : resDataAll.concat(hits);
+      renderResourceGrid(getFilteredResources());
     } else if (reset && !q) {
       const requests = [window.wsl.searchResources({ query: undefined, type: undefined, limit: 40, offset: 0 })];
       for (const t of RESOURCE_TYPES) requests.push(window.wsl.searchResources({ query: undefined, type: t, limit: 40, offset: 0 }));
@@ -1297,16 +1342,10 @@ async function loadResources(reset) {
       resDataAll = allHits.filter(r => { const k = r.project_id; if (seen.has(k)) return false; seen.add(k); return true });
       renderResourceGrid(getFilteredResources());
     } else {
-      // 搜索时同时查询 Modrinth 和 CurseForge 并合并结果，避免单源覆盖不足导致资源搜不到
       const offset = resPage * 40;
-      const [mr, cf] = await Promise.all([
-        window.wsl.searchResources({ query: q || undefined, type: undefined, limit: 40, offset }),
-        window.wsl.cfSearch({ query: q || undefined, limit: 40, offset })
-      ]);
-      const mrHits = (mr && mr.hits) || [];
-      const cfHits = Array.isArray(cf) ? cf : [];
-      const hits = mrHits.concat(cfHits).sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
-      if (mrHits.length < 40 && cfHits.length < 40) resHasMore = false;
+      const result = await window.wsl.searchResources({ query: q || undefined, type: undefined, limit: 40, offset });
+      const hits = result?.hits || [];
+      if (hits.length < 40) resHasMore = false;
       resDataAll = reset ? hits : resDataAll.concat(hits);
       renderResourceGrid(getFilteredResources());
     }
@@ -2405,6 +2444,7 @@ renderProfile();
 tryAutoLogin();
 loadSettings();
 initMirrorSelect();
+setVerTypeFilter('all');
 loadVersions();
 setTimeout(checkJavaOnStartup, 2000);
 setTimeout(() => checkForUpdates(false), 4000);

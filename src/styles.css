@@ -521,6 +521,7 @@ select.glass:hover { border-color: var(--glass-border-hover) }
 #resSourceBtn { font-size: 12px; min-width: 80px; justify-content: center }
 #resSourceBtn.modrinth { background: var(--accent-dim); color: var(--accent); border-color: var(--accent) }
 #resSourceBtn.curseforge { background: rgba(242,101,34,0.15); color: #f26522; border-color: #f26522 }
+#resSourceBtn.both { background: rgba(139,92,246,0.15); color: #a78bfa; border-color: #a78bfa }
 
 /* Gallery placeholder */
 .res-gallery .gallery-placeholder { min-width: 200px; height: 200px; background: var(--glass); border-radius: var(--radius-sm); flex-shrink: 0; animation: shimmer 1.5s infinite }

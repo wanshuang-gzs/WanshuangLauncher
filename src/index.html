@@ -115,6 +115,12 @@
 <div class="page" id="page-versions">
 <div class="page-inner">
 <div class="section-head"><h2 data-i18n="versions">版本列表</h2><button class="btn" onclick="loadVersions()"><svg width="12" height="12"><use href="#icon-refresh"/></svg> <span data-i18n="refresh">刷新</span></button></div>
+<div class="field-row" style="gap:6px;margin-bottom:12px">
+<button class="btn btn-sm" id="vtf-all" onclick="setVerTypeFilter('all')">全部</button>
+<button class="btn btn-sm" id="vtf-release" onclick="setVerTypeFilter('release')">正式版</button>
+<button class="btn btn-sm" id="vtf-snapshot" onclick="setVerTypeFilter('snapshot')">快照</button>
+<button class="btn btn-sm" id="vtf-old" onclick="setVerTypeFilter('old')">远古版</button>
+</div>
 <div class="ver-grid" id="versionGrid"><p class="empty-text" data-i18n="noVersions">暂无版本</p></div>
 </div>
 </div>
