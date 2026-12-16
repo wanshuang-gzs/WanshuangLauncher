@@ -1432,8 +1432,12 @@ ipcMain.handle('mc:translateText', async (_, text, targetLang) => {
 });
 
 // ── CurseForge API ──
-const CF_API = 'https://api.curse.tools/v1/cf';
+// curse.tools 镜像已把 /v1/cf/* 调整为 /v1/*（旧路径 302 跳转，直接用新路径更稳）
+const CF_API = 'https://api.curse.tools/v1';
 const CF_TYPE_MAP = { mod: 6, modpack: 4471, resourcepack: 12, shader: 6552, world: 17 };
+async function cfGet(url) {
+  try { return await httpGet(url, null, 12000) } catch { return await httpGet(url, null, 12000) }
+}
 
 function mapCfHit(item) {
   const logo = item.logo || {};
@@ -1460,7 +1464,7 @@ ipcMain.handle('mc:cfSearch', async (_, { query, type, limit = 40, offset = 0 })
     let url = `${CF_API}/mods/search?gameId=432&pageSize=${limit}&index=${offset}`;
     if (query) url += `&searchFilter=${encodeURIComponent(query)}`;
     if (type && type !== 'all' && CF_TYPE_MAP[type]) url += `&classId=${CF_TYPE_MAP[type]}`;
-    const raw = await httpGet(url);
+    const raw = await cfGet(url);
     if (!raw || !raw.data) return [];
     return raw.data.map(mapCfHit);
   } catch { return [] }
@@ -1468,7 +1472,7 @@ ipcMain.handle('mc:cfSearch', async (_, { query, type, limit = 40, offset = 0 })
 
 ipcMain.handle('mc:cfDetail', async (_, projectId) => {
   try {
-    const raw = await httpGet(`${CF_API}/mods/${projectId}`);
+    const raw = await cfGet(`${CF_API}/mods/${projectId}`);
     if (!raw || !raw.data) return null;
     const d = raw.data;
     const logo = d.logo || {};
@@ -1501,7 +1505,7 @@ ipcMain.handle('mc:cfVersions', async (_, projectId, gameVersion) => {
   try {
     let url = `${CF_API}/mods/${projectId}/files?pageSize=50`;
     if (gameVersion) url += `&gameVersion=${encodeURIComponent(gameVersion)}`;
-    const raw = await httpGet(url);
+    const raw = await cfGet(url);
     if (!raw || !raw.data) return [];
     return raw.data.map(f => ({
       version_number: f.displayName || f.fileName || String(f.id),

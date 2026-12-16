@@ -1297,10 +1297,16 @@ async function loadResources(reset) {
       resDataAll = allHits.filter(r => { const k = r.project_id; if (seen.has(k)) return false; seen.add(k); return true });
       renderResourceGrid(getFilteredResources());
     } else {
+      // 搜索时同时查询 Modrinth 和 CurseForge 并合并结果，避免单源覆盖不足导致资源搜不到
       const offset = resPage * 40;
-      const result = await window.wsl.searchResources({ query: q || undefined, type: undefined, limit: 40, offset });
-      const hits = result?.hits || [];
-      if (hits.length < 40) resHasMore = false;
+      const [mr, cf] = await Promise.all([
+        window.wsl.searchResources({ query: q || undefined, type: undefined, limit: 40, offset }),
+        window.wsl.cfSearch({ query: q || undefined, limit: 40, offset })
+      ]);
+      const mrHits = (mr && mr.hits) || [];
+      const cfHits = Array.isArray(cf) ? cf : [];
+      const hits = mrHits.concat(cfHits).sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+      if (mrHits.length < 40 && cfHits.length < 40) resHasMore = false;
       resDataAll = reset ? hits : resDataAll.concat(hits);
       renderResourceGrid(getFilteredResources());
     }
@@ -1327,7 +1333,7 @@ function renderResourceGrid(list) {
       <div class="res-card glass" onclick="showResourceDetail('${r.project_id}')">
         ${iconHtml}
         <div class="res-info">
-          <div class="res-name">${escHtml(r.title)}</div>
+          <div class="res-name">${escHtml(r.title)}${r.isCurseForge ? '<span style="font-size:9px;color:#f16436;border:1px solid #f16436;border-radius:4px;padding:0 4px;margin-left:5px;vertical-align:middle;opacity:.85">CF</span>' : ''}</div>
           <div class="res-author">${r.author || ''}</div>
           <div class="res-desc">${escHtml(r.description || '')}</div>
           <div class="res-meta">
@@ -1488,7 +1494,9 @@ async function showResourceDetail(projectId) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === 'resources'));
 
   content.innerHTML = '<div class="spinner"></div>';
-  const isCf = resSource === 'curseforge';
+  // 搜索结果来自双源聚合，按结果的 isCurseForge 标记选择对应 API，而非当前来源开关
+  const hit = resDataAll.find(r => String(r.project_id) === String(projectId));
+  const isCf = hit ? !!hit.isCurseForge : resSource === 'curseforge';
   const detail = isCf ? await window.wsl.cfDetail(projectId) : await window.wsl.getResourceDetail(projectId);
   if (!detail) { content.innerHTML = '<p class="empty-text">'+t('unknownErr')+'</p>'; return }
   currentDetailType = detail.project_type || 'mod';
@@ -1605,12 +1613,14 @@ async function downloadResource(projectId, versionNumber) {
   const baseVer = baseGameVersion(selectedVer);
   const msg = t('verConfirm', baseVer, versionNumber);
   showConfirm(t('dlVersion'), msg, async () => {
-    const versions = await window.wsl.getResourceVersions(projectId, baseVer);
+    const hit = resDataAll.find(r => String(r.project_id) === String(projectId));
+    const isCf = hit ? !!hit.isCurseForge : resSource === 'curseforge';
+    const versions = isCf ? await window.wsl.cfVersions(projectId, baseVer) : await window.wsl.getResourceVersions(projectId, baseVer);
     const v = versions.find(x => x.version_number === versionNumber) || versions[0];
     if (!v || !v.files || v.files.length === 0) { toast(t('unknownErr'), 'error'); return }
     const file = v.files[0];
     if (currentDetailType === 'modpack') {
-      if (resSource !== 'modrinth') { toast(t('importOnlyModrinth'), 'error'); return }
+      if (isCf) { toast(t('importOnlyModrinth'), 'error'); return }
       const packDir = minecraftDir + '/modpacks';
       await window.wsl.ensureDir(packDir);
       const packPath = packDir + '/' + file.filename;
