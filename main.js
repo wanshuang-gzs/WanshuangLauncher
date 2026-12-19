@@ -891,7 +891,7 @@ async function installLoaderInternal({ mcVersion, loaderName, loaderType, loader
           if (!fs.existsSync(baseMetaPath) && baseMeta) {
             fs.writeFileSync(baseMetaPath, JSON.stringify(baseMeta, null, 2), 'utf8');
           }
-          const ok = await downloadWithRetry(clientUrl, srcJar);
+          const ok = await downloadMcFile(clientUrl, srcJar);
           if (!ok) throw new Error('原版 ' + mcVersion + '.jar 下载失败');
           log('原版客户端下载完成');
         } else {
@@ -1474,20 +1474,36 @@ const CF_API_MCIM = 'https://mod.mcimirror.top/curseforge/v1';
 const CF_API_DIRECT = 'https://api.curse.tools/v1';
 const CF_API = CF_API_MIRROR;
 const CF_TYPE_MAP = { mod: 6, modpack: 4471, resourcepack: 12, shader: 6552, world: 17 };
-let cfMirrorDownUntil = 0;
 async function cfGet(url) {
   let sub = null;
   for (const base of [CF_API_MIRROR, CF_API_MCIM, CF_API_DIRECT]) {
     if (url.startsWith(base)) { sub = url.slice(base.length); break }
   }
-  if (sub !== null) {
-    if (Date.now() > cfMirrorDownUntil) {
-      try { return await httpGet(CF_API_MIRROR + sub, null, 10000) } catch { cfMirrorDownUntil = Date.now() + 60000 }
-    }
-    try { return await httpGet(CF_API_MCIM + sub, null, 15000) } catch {}
-    return await httpGet(CF_API_DIRECT + sub, null, 15000);
+  if (sub === null) {
+    try { return await httpGet(url, null, 12000) } catch { return await httpGet(url, null, 12000) }
   }
-  try { return await httpGet(url, null, 12000) } catch { return await httpGet(url, null, 12000) }
+  // 三个来源并行请求，谁先返回有效数据用谁，避免串行超时叠加导致第一次搜索要等几十秒
+  return await new Promise((resolve, reject) => {
+    const bases = [CF_API_MIRROR, CF_API_MCIM, CF_API_DIRECT];
+    let failed = 0;
+    let settled = false;
+    let lastErr = null;
+    const fail = (e) => {
+      lastErr = e;
+      if (++failed >= bases.length && !settled) reject(lastErr || new Error('all sources failed'));
+    };
+    for (const base of bases) {
+      httpGet(base + sub, null, 25000).then((data) => {
+        if (settled) return;
+        if (data && typeof data === 'object' && (data.data !== undefined || data.pagination !== undefined)) {
+          settled = true;
+          resolve(data);
+        } else {
+          fail(new Error('invalid response'));
+        }
+      }).catch(fail);
+    }
+  });
 }
 
 function mapCfHit(item) {
@@ -2141,7 +2157,7 @@ async function resolveLibraries(versionMeta, onLog, onProgress) {
     tick();
   }
   if (fs.existsSync(clientPath)) { classpath.push(clientPath) }
-  else if (versionMeta.downloads?.client?.url) { onLog('Downloading client: ' + versionMeta.id); await downloadWithRetry(versionMeta.downloads.client.url, clientPath); classpath.push(clientPath) }
+  else if (versionMeta.downloads?.client?.url) { onLog('Downloading client: ' + versionMeta.id); await downloadMcFile(versionMeta.downloads.client.url, clientPath); classpath.push(clientPath) }
   tick();
   return classpath;
 }
@@ -2418,14 +2434,14 @@ ipcMain.handle('mc:launch', async (_, config) => {
 // 多线程分块下载，避免单连接被限速（镜像一般支持 Range）
 function probeTotalSize(url) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'Range': 'bytes=0-0', 'User-Agent': 'wanshuang-launcher' }, timeout: 15000 }, (res) => {
+    const mod = url.startsWith('http://') ? http : https;
+    const req = mod.get(url, { headers: { 'Range': 'bytes=0-0', 'User-Agent': 'wanshuang-launcher' }, timeout: 15000 }, (res) => {
       const cr = res.headers['content-range'] || '';
       const m = /bytes\s+\d+-\d+\/(\d+)/i.exec(cr);
-      const len = parseInt(res.headers['content-length'] || '0');
       res.resume();
+      // 必须明确支持 Range（206），否则分块下载会下错数据
       if (res.statusCode === 206 && m) resolve(parseInt(m[1]));
-      else if (res.statusCode === 200 && len > 0) resolve(len);
-      else reject(new Error('HTTP ' + res.statusCode));
+      else reject(new Error('range unsupported: HTTP ' + res.statusCode));
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
@@ -2434,13 +2450,19 @@ function probeTotalSize(url) {
 
 function fetchRange(url, start, end, partPath, onBytes) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'Range': `bytes=${start}-${end}`, 'User-Agent': 'wanshuang-launcher' }, timeout: 30000 }, (res) => {
-      if (res.statusCode !== 206 && res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return }
+    const mod = url.startsWith('http://') ? http : https;
+    const req = mod.get(url, { headers: { 'Range': `bytes=${start}-${end}`, 'User-Agent': 'wanshuang-launcher' }, timeout: 45000 }, (res) => {
+      if (res.statusCode !== 206) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return }
       const file = fs.createWriteStream(partPath);
-      res.on('data', c => onBytes(c.length));
+      let got = 0;
+      res.on('data', c => { got += c.length; onBytes(c.length) });
       res.on('error', (e) => { try { file.destroy() } catch {}; reject(e) });
       res.pipe(file);
-      file.on('finish', () => { try { file.close() } catch {}; resolve() });
+      file.on('finish', () => {
+        try { file.close() } catch {}
+        const expect = end - start + 1;
+        if (got !== expect) reject(new Error('short range ' + got + '/' + expect)); else resolve();
+      });
       file.on('error', reject);
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
@@ -2482,6 +2504,16 @@ async function downloadParallel(url, dest, onProgress, connections = 6) {
     try { fs.unlinkSync(dest) } catch {}
     return false;
   }
+}
+
+// 大文件（如客户端 jar）走晚霜镜像时使用多线程分块下载，绕开单连接被限速
+async function downloadMcFile(url, dest, onProgress) {
+  const mapped = mapMcDownloadUrl(url);
+  if (mapped !== url) {
+    const ok = await downloadParallel(mapped, dest, onProgress, 8);
+    if (ok) return true;
+  }
+  return await downloadWithRetry(url, dest, 3, onProgress);
 }
 
 // 通用 https 请求（自动跟随重定向），走 Node 网络栈，不受 Electron 代理配置影响
