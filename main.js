@@ -623,6 +623,8 @@ ipcMain.handle('mc:installVersion', async (_, versionId) => {
     await resolveLibraries(meta, sendLog, (done, total) => {
       const pct = 8 + (done / Math.max(total, 1)) * 32;
       if (pct - lastLibPct >= 1) { lastLibPct = pct; report('libraries', '正在下载依赖库 ' + done + '/' + total, pct) }
+    }, (seg) => {
+      mainWindow?.webContents.send('mc:segmentProgress', seg === null ? null : { ...seg, name: '客户端核心 · ' + versionId });
     });
 
     report('assets-index', '正在获取资源索引...', 42);
@@ -2143,7 +2145,7 @@ function getNativeKey(lib) {
 function isNative(lib) { return getNativeKey(lib) !== null }
 function getNativeDownload(lib) { const key = getNativeKey(lib); return key ? lib.downloads?.classifiers?.[key] : null }
 
-async function resolveLibraries(versionMeta, onLog, onProgress) {
+async function resolveLibraries(versionMeta, onLog, onProgress, onSegmentProgress) {
   const classpath = [];
   const libs = (versionMeta.libraries || []).filter(lib => ruleMatches(lib) && !isNative(lib) && getLibraryPath(lib));
   const clientPath = path.join(MINECRAFT_DIR, 'versions', versionMeta.id, versionMeta.id + '.jar');
@@ -2157,7 +2159,7 @@ async function resolveLibraries(versionMeta, onLog, onProgress) {
     tick();
   }
   if (fs.existsSync(clientPath)) { classpath.push(clientPath) }
-  else if (versionMeta.downloads?.client?.url) { onLog('Downloading client: ' + versionMeta.id); await downloadMcFile(versionMeta.downloads.client.url, clientPath); classpath.push(clientPath) }
+  else if (versionMeta.downloads?.client?.url) { onLog('Downloading client: ' + versionMeta.id); await downloadMcFile(versionMeta.downloads.client.url, clientPath, null, onSegmentProgress); classpath.push(clientPath) }
   tick();
   return classpath;
 }
@@ -2470,48 +2472,88 @@ function fetchRange(url, start, end, partPath, onBytes) {
   });
 }
 
-async function downloadParallel(url, dest, onProgress, connections = 6) {
+async function downloadParallel(url, dest, onProgress, connections = 6, onSegments) {
   let total = 0;
   try { total = await probeTotalSize(url) } catch { return false }
   if (!total || total < 4 * 1024 * 1024) return false;
   const chunk = Math.ceil(total / connections);
-  const parts = [];
-  let received = 0;
-  const report = (n) => { received += n; if (onProgress) onProgress(Math.min(received, total), total) };
+  const segments = [];
+  for (let i = 0; i < connections; i++) {
+    const start = i * chunk;
+    if (start >= total) break;
+    const end = Math.min(total - 1, start + chunk - 1);
+    segments.push({ start, end, total: end - start + 1, received: 0, partPath: dest + '.part' + i });
+  }
+  if (segments.length === 0) return false;
+  const sumReceived = () => segments.reduce((a, s) => a + Math.min(s.received, s.total), 0);
+  const speedSamples = [];
+  let lastEmit = 0, lastSampleBytes = 0;
+  const emit = (force) => {
+    const now = Date.now();
+    const received = sumReceived();
+    if (force || received !== lastSampleBytes) {
+      speedSamples.push({ t: now, b: received });
+      lastSampleBytes = received;
+    }
+    while (speedSamples.length > 2 && now - speedSamples[0].t > 2000) speedSamples.shift();
+    let speed = 0;
+    if (speedSamples.length >= 2) {
+      const first = speedSamples[0], last = speedSamples[speedSamples.length - 1];
+      const dt = (last.t - first.t) / 1000;
+      if (dt > 0) speed = Math.max(0, (last.b - first.b) / dt);
+    }
+    if (!force && now - lastEmit < 120) return;
+    lastEmit = now;
+    if (onProgress) onProgress(received, total);
+    if (onSegments) {
+      onSegments({
+        received,
+        total,
+        percent: Math.min(100, Math.round((received / total) * 100)),
+        speed: Math.round(speed),
+        connections: segments.length,
+        segments: segments.map(s => {
+          const got = Math.min(s.received, s.total);
+          return { received: got, total: s.total, percent: s.total ? Math.min(100, Math.round((got / s.total) * 100)) : 0 };
+        }),
+      });
+    }
+  };
   try {
-    await Promise.all(Array.from({ length: connections }, (_, i) => {
-      const start = i * chunk;
-      if (start >= total) return Promise.resolve();
-      const end = Math.min(total - 1, start + chunk - 1);
-      const partPath = dest + '.part' + i;
-      parts.push({ partPath, start, end });
-      return (async () => {
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          try { await fetchRange(url, start, end, partPath, report); return } catch (e) {
-            try { const s = fs.statSync(partPath).size; received -= s } catch {}
-            try { fs.unlinkSync(partPath) } catch {}
-            if (attempt === 3) throw e;
-          }
+    emit(true);
+    await Promise.all(segments.map((seg) => (async () => {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          seg.received = 0;
+          await fetchRange(url, seg.start, seg.end, seg.partPath, (n) => { seg.received += n; emit(false) });
+          emit(false);
+          return;
+        } catch (e) {
+          try { fs.unlinkSync(seg.partPath) } catch {}
+          seg.received = 0;
+          if (attempt === 3) throw e;
         }
-      })();
-    }));
+      }
+    })()));
+    emit(true);
     const fd = fs.openSync(dest, 'w');
-    try { for (const { partPath } of parts) fs.writeSync(fd, fs.readFileSync(partPath)) } finally { fs.closeSync(fd) }
-    parts.forEach(({ partPath }) => { try { fs.unlinkSync(partPath) } catch {} });
+    try { for (const seg of segments) fs.writeSync(fd, fs.readFileSync(seg.partPath)) } finally { fs.closeSync(fd) }
+    segments.forEach(({ partPath }) => { try { fs.unlinkSync(partPath) } catch {} });
     return fs.statSync(dest).size === total;
   } catch {
-    parts.forEach(({ partPath }) => { try { fs.unlinkSync(partPath) } catch {} });
+    segments.forEach(({ partPath }) => { try { fs.unlinkSync(partPath) } catch {} });
     try { fs.unlinkSync(dest) } catch {}
     return false;
   }
 }
 
 // 大文件（如客户端 jar）走晚霜镜像时使用多线程分块下载，绕开单连接被限速
-async function downloadMcFile(url, dest, onProgress) {
+async function downloadMcFile(url, dest, onProgress, onSegments) {
   const mapped = mapMcDownloadUrl(url);
   if (mapped !== url) {
-    const ok = await downloadParallel(mapped, dest, onProgress, 8);
+    const ok = await downloadParallel(mapped, dest, onProgress, 8, onSegments);
     if (ok) return true;
+    if (onSegments) onSegments(null);
   }
   return await downloadWithRetry(url, dest, 3, onProgress);
 }

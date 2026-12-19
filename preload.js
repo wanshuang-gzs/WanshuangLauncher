@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('wsl', {
   getVersionMeta: (id) => ipcRenderer.invoke('mc:getVersionMeta', id),
   installVersion: (id) => ipcRenderer.invoke('mc:installVersion', id),
   onInstallProgress: (cb) => { ipcRenderer.on('mc:installProgress', (_, d) => cb(d)) },
+  onSegmentProgress: (cb) => { ipcRenderer.on('mc:segmentProgress', (_, d) => cb(d)) },
 
   launchGame: (config) => ipcRenderer.invoke('mc:launch', config),
 

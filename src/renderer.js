@@ -26,7 +26,7 @@ const I18N = {
     launchDone:'游戏已启动',launchFail:'启动失败',unknownErr:'未知错误',noJava:'未检测到 Java',
     javaFound:'Java:',launchOk:'启动成功',versionDetail:'版本详情',release:'发布',
     type:'类型',libStatus:'依赖库状态',libOk:'已就绪',libMissing:'个缺失',    dlVersion:'下载此版本',noRes:'暂无资源',
-    verDownloaded:'已下载',verNotDL:'未下载',dlProgress:'下载进度',openVerDir:'打开文件夹',
+    verDownloaded:'已下载',verNotDL:'未下载',dlProgress:'下载进度',segThreads:'线程分段并发',segThread:'分段',openVerDir:'打开文件夹',
     delVer:'删除版本',verDeleted:'版本已删除',confirmDel:'确定要删除此版本？',
     settingSaved:'设置已保存',themeChanged:'主题已切换',
     applyVer:'适用版本',selVerFirst:'请先在首页选择版本',verNoRes:'该版本暂无适配资源',
@@ -84,7 +84,7 @@ const I18N = {
     launchOk:'Launch successful',versionDetail:'Version Details',release:'Released',
     type:'Type',libStatus:'Library Status',libOk:'Ready',libMissing:'missing',
     dlVersion:'Download Version',noRes:'No resources',verDownloaded:'Downloaded',verNotDL:'Not downloaded',
-    dlProgress:'Download Progress',openVerDir:'Open Folder',delVer:'Delete Version',
+    dlProgress:'Download Progress',segThreads:'segment threads',segThread:'Segment',openVerDir:'Open Folder',delVer:'Delete Version',
     verDeleted:'Version deleted',confirmDel:'Delete this version?',
     settingSaved:'Settings saved',themeChanged:'Theme changed',
     applyVer:'Target Version',selVerFirst:'Select a version on Home page first',verNoRes:'No resources for this version',
@@ -991,13 +991,16 @@ async function installLoader(mcVersion, loaderName, loaderType, loaderVersion, d
 async function downloadVersion(id) {
   const v = versions.find(x => x.id === id);
   if (!v) return;
+  dlSegment = null;
   showDlWidget();
   updateDlWidget([{ name: id, progress: 0, status: 'downloading' }]);
   window.wsl.onInstallProgress((d) => {
+    if (d.stage !== 'libraries' && dlSegment) { dlSegment = null }
     updateDlWidget([{ name: d.message || id, progress: d.pct || 0, status: d.stage === 'done' ? 'done' : d.stage === 'error' ? 'error' : 'downloading' }]);
   });
   log('开始下载并安装版本: ' + id);
   const result = await window.wsl.installVersion(id);
+  dlSegment = null;
   if (result?.success) {
     updateDlWidget([{ name: id, progress: 100, status: 'done' }]);
     toast(t('verDownloaded') + ': ' + id, 'success');
@@ -1789,18 +1792,70 @@ function toggleDlWidget() {
   $('dlWidget').classList.toggle('minimized');
 }
 
-function updateDlWidget(items) {
+let dlItems = [];
+let dlSegment = null;
+
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  if (n >= 1024) return Math.round(n / 1024) + ' KB';
+  return Math.round(n) + ' B';
+}
+
+function fmtSpeed(bps) {
+  bps = Number(bps) || 0;
+  if (bps >= 1048576) return (bps / 1048576).toFixed(1) + ' MB/s';
+  if (bps >= 1024) return Math.round(bps / 1024) + ' KB/s';
+  return Math.round(bps) + ' B/s';
+}
+
+function renderDlWidget() {
   const body = $('dlwBody');
   const badge = $('dlBadge');
+  const items = dlItems || [];
   const done = items.filter(i => i.status === 'done' || i.status === 'error').length;
-  badge.textContent = done + '/' + items.length;
-  body.innerHTML = items.map(i => `
-    <div class="dlw-item ${i.status}">
-      <div class="dlw-name">${i.name || ''}</div>
-      <div class="dlw-bar"><div class="dlw-fill" style="width:${i.status === 'done' ? 100 : i.status === 'error' ? 100 : i.progress || 0}%"></div></div>
-      <div class="dlw-status">${i.status === 'done' ? t('launchOk') : i.status === 'error' ? t('launchFail') : i.status === 'downloading' ? (i.progress||0)+'%' : i.status}</div>
-    </div>
-  `).join('');
+  badge.textContent = items.length ? done + '/' + items.length : dlSegment ? (dlSegment.percent || 0) + '%' : '0';
+
+  let html = '';
+  if (dlSegment) {
+    const segs = dlSegment.segments || [];
+    const segDone = segs.length > 0 && segs.every(s => (s.percent || 0) >= 100);
+    html += `
+      <div class="dlw-seg-card${segDone ? ' complete' : ''}">
+        <div class="dlw-seg-head">
+          <span class="dlw-seg-name" title="${escHtml(dlSegment.name || '')}">${escHtml(dlSegment.name || '')}</span>
+          <span class="dlw-seg-pct">${dlSegment.percent || 0}%</span>
+        </div>
+        <div class="dlw-seg-bars">
+          ${segs.map((s, idx) => `
+            <div class="dlw-seg-block${(s.percent || 0) >= 100 ? ' done' : ''}" title="${t('segThread')} ${idx + 1} · ${s.percent || 0}%">
+              <div class="dlw-seg-fill" style="height:${Math.max(0, Math.min(100, s.percent || 0))}%"></div>
+            </div>`).join('')}
+        </div>
+        <div class="dlw-seg-meta">
+          <span class="dlw-seg-tag"><i></i>${dlSegment.connections || segs.length} ${t('segThreads')}</span>
+          <span class="dlw-seg-bytes">${fmtBytes(dlSegment.received)} / ${fmtBytes(dlSegment.total)}</span>
+          <span class="dlw-seg-speed">${segDone ? t('launchOk') : fmtSpeed(dlSegment.speed)}</span>
+        </div>
+      </div>`;
+  }
+  if (items.length) {
+    html += items.map(i => `
+      <div class="dlw-item ${i.status}">
+        <div class="dlw-name">${escHtml(i.name || '')}</div>
+        <div class="dlw-bar"><div class="dlw-fill" style="width:${i.status === 'done' ? 100 : i.status === 'error' ? 100 : i.progress || 0}%"></div></div>
+        <div class="dlw-status">${i.status === 'done' ? t('launchOk') : i.status === 'error' ? t('launchFail') : i.status === 'downloading' ? (i.progress||0)+'%' : escHtml(i.status || '')}</div>
+      </div>
+    `).join('');
+  }
+  if (!html) html = `<p class="empty-text" style="padding:8px 0">${t('dlEmpty')}</p>`;
+  body.innerHTML = html;
+}
+
+function updateDlWidget(items) {
+  dlItems = items || [];
+  renderDlWidget();
 }
 
 // ── Helpers ──
@@ -1844,6 +1899,11 @@ window.wsl.onImportProgress((d) => {
 });
 window.wsl.onProgress((pct) => updateProgress(pct));
 window.wsl.onDownloadProgress((d) => { if (d.pct) updateProgress(d.pct) });
+window.wsl.onSegmentProgress((d) => {
+  dlSegment = d || null;
+  if (d) showDlWidget();
+  renderDlWidget();
+});
 
 async function tryAutoLogin() {
   const msAccount = accounts.find(a => a.type === 'microsoft' && a.refresh);
