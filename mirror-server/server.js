@@ -33,6 +33,9 @@ const HEADER_TIMEOUT = 15000;
 const IDLE_TIMEOUT = 30000;
 const MAX_REDIRECTS = 5;
 const USER_AGENT = 'WanshuangMirror/1.0 (+https://github.com/wanshuang-gzs/WanshuangLauncher)';
+// CurseForge API 代理：MCIM 镜像（韩国机房可访问）优先，curse.tools 兜底；结果缓存 10 分钟
+const CF_UPSTREAMS = ['https://mod.mcimirror.top/curseforge/v1', 'https://api.curse.tools/v1'];
+const CF_CACHE_TTL = 10 * 60 * 1000;
 
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 128 });
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 128 });
@@ -255,8 +258,13 @@ function handleMiss(upstreams, pathname, cachePath, req, res) {
       return respondError(lastStatus === 404 ? 404 : 502);
     }
     const target = upstreams[idx++];
+    // 失败后稍作等待再重试下一个上游，避免公共镜像偶发抖动（如 Cloudflare 522）直接失败
+    const retryNext = () => {
+      if (idx >= upstreams.length) return tryNext();
+      setTimeout(tryNext, 300);
+    };
     fetchStream(target, range, MAX_REDIRECTS, (err, out) => {
-      if (err) return tryNext();
+      if (err) return retryNext();
       const up = out.res;
       lastStatus = up.statusCode;
       // 上游明确 404 时无需再试其它回退源，直接返回
@@ -264,7 +272,7 @@ function handleMiss(upstreams, pathname, cachePath, req, res) {
       const okStatus = passthrough ? (up.statusCode === 200 || up.statusCode === 206) : up.statusCode === 200;
       if (!okStatus) {
         up.resume();
-        return tryNext();
+        return retryNext();
       }
 
       const headers = {
@@ -396,9 +404,27 @@ const server = http.createServer((req, res) => {
   let upstreams;
   let cachePath;
   let contentTypeOverride = null;
+  let cacheTtlMs = 0;
 
-  // 资源预览图代理：/img?url=<原始图片地址>，仅允许 Modrinth / ForgeCDN 图片域名
-  if (pathname === '/img') {
+  // CurseForge API 代理：/cf/... → MCIM/curse.tools（保留查询参数，缓存 10 分钟）
+  if (pathname.startsWith('/cf/')) {
+    const sub = pathname.slice('/cf'.length);
+    let qs = url.search;
+    // MCIM 的搜索接口不传排序参数时结果不按关键字相关性排序，默认按热度排序
+    if (pathname === '/cf/mods/search' && !url.searchParams.has('sortField')) {
+      qs += (qs ? '&' : '?') + 'sortField=2&sortOrder=desc';
+    }
+    upstreams = [
+      CF_UPSTREAMS[0] + sub + qs,
+      CF_UPSTREAMS[0] + sub + qs,
+      CF_UPSTREAMS[0] + sub + qs,
+      CF_UPSTREAMS[1] + sub + qs,
+    ];
+    cachePath = cachePathFor('/cf' + sub + qs);
+    contentTypeOverride = 'application/json; charset=utf-8';
+    cacheTtlMs = CF_CACHE_TTL;
+  } else if (pathname === '/img') {
+    // 资源预览图代理：/img?url=<原始图片地址>，仅允许 Modrinth / ForgeCDN 图片域名
     const targetRaw = url.searchParams.get('url') || '';
     let target;
     try { target = new URL(targetRaw); } catch {
@@ -429,15 +455,19 @@ const server = http.createServer((req, res) => {
     cachePath = cachePathFor(pathname);
   }
 
+  const cacheFresh = () => {
+    if (!cacheTtlMs) return true;
+    try { return Date.now() - fs.statSync(cachePath).mtimeMs <= cacheTtlMs; } catch { return false; }
+  };
   if (req.method === 'GET' && !req.headers.range) {
-    if (serveCachedFile(cachePath, pathname, req, res, 'HIT', contentTypeOverride)) {
+    if (cacheFresh() && serveCachedFile(cachePath, pathname, req, res, 'HIT', contentTypeOverride)) {
       stats.hits++;
       return;
     }
   } else {
     // Range / HEAD 且文件已缓存：直接由缓存提供
     let exists = false;
-    try { exists = fs.statSync(cachePath).isFile(); } catch {}
+    try { exists = cacheFresh() && fs.statSync(cachePath).isFile(); } catch {}
     if (exists && serveCachedFile(cachePath, pathname, req, res, 'HIT', contentTypeOverride)) {
       stats.hits++;
       return;

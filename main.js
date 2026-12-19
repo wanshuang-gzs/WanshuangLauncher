@@ -1467,10 +1467,26 @@ ipcMain.handle('mc:translateText', async (_, text, targetLang) => {
 });
 
 // ── CurseForge API ──
-// curse.tools 镜像已把 /v1/cf/* 调整为 /v1/*（旧路径 302 跳转，直接用新路径更稳）
-const CF_API = 'https://api.curse.tools/v1';
+// 客户端直连 curse.tools 经常超时/被 Cloudflare 拦截导致资源中心显示「暂无资源」，
+// 优先走晚霜镜像服务器 /cf/* 代理（服务端已接入 MCIM 并带缓存），失败依次回退 MCIM 直连、curse.tools
+const CF_API_MIRROR = 'http://wanshuanglauncher.shejiaoquan.top:8668/cf';
+const CF_API_MCIM = 'https://mod.mcimirror.top/curseforge/v1';
+const CF_API_DIRECT = 'https://api.curse.tools/v1';
+const CF_API = CF_API_MIRROR;
 const CF_TYPE_MAP = { mod: 6, modpack: 4471, resourcepack: 12, shader: 6552, world: 17 };
+let cfMirrorDownUntil = 0;
 async function cfGet(url) {
+  let sub = null;
+  for (const base of [CF_API_MIRROR, CF_API_MCIM, CF_API_DIRECT]) {
+    if (url.startsWith(base)) { sub = url.slice(base.length); break }
+  }
+  if (sub !== null) {
+    if (Date.now() > cfMirrorDownUntil) {
+      try { return await httpGet(CF_API_MIRROR + sub, null, 10000) } catch { cfMirrorDownUntil = Date.now() + 60000 }
+    }
+    try { return await httpGet(CF_API_MCIM + sub, null, 15000) } catch {}
+    return await httpGet(CF_API_DIRECT + sub, null, 15000);
+  }
   try { return await httpGet(url, null, 12000) } catch { return await httpGet(url, null, 12000) }
 }
 
@@ -1496,7 +1512,7 @@ function mapCfHit(item) {
 
 ipcMain.handle('mc:cfSearch', async (_, { query, type, limit = 40, offset = 0 }) => {
   try {
-    let url = `${CF_API}/mods/search?gameId=432&pageSize=${limit}&index=${offset}`;
+    let url = `${CF_API}/mods/search?gameId=432&pageSize=${limit}&index=${offset}&sortField=2&sortOrder=desc`;
     if (query) url += `&searchFilter=${encodeURIComponent(query)}`;
     if (type && type !== 'all' && CF_TYPE_MAP[type]) url += `&classId=${CF_TYPE_MAP[type]}`;
     const raw = await cfGet(url);
