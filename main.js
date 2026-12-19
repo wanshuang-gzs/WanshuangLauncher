@@ -16,7 +16,7 @@ app.setAppUserModelId(app.isPackaged
 const ACCOUNT_FILE = path.join(app.getPath('userData'), 'account.json');
 // 统一账号/短信服务地址。全项目端口约定：各服务器 HTTP API 统一 8666（6666 已废弃，
 // 短信服务仍保留 6666 兼容监听）；中继游戏流量 TCP 6667；客机本地代理 25565；MC 局域网发现 UDP 4445
-const ACCOUNT_SERVICE_URL = process.env.WSL_ACCOUNT_URL || 'http://43.108.54.93:8666';
+const ACCOUNT_SERVICE_URL = process.env.WSL_ACCOUNT_URL || 'http://wanshuanglauncher.shejiaoquan.top:8666';
 
 const MINECRAFT_DIR = path.join(process.env.APPDATA || process.env.HOME, '.minecraft');
 const JAVA_RUNTIME_DIR = path.join(app.isPackaged ? app.getPath('userData') : __dirname, 'runtime', 'java');
@@ -26,7 +26,7 @@ const MIRRORS = [
   { name: 'MCIM', url: 'https://download.mcimirror.top' },
   { name: 'MC-SDK', url: 'https://mc-sdk.xinghai.dev' },
   // 自有懒加载缓存镜像：首次回源拉取并落盘，后续直接命中缓存
-  { name: '晚霜镜像', url: 'http://43.108.54.93:8668', fullMirror: true },
+  { name: '晚霜镜像', url: 'http://wanshuanglauncher.shejiaoquan.top:8668', fullMirror: true },
 ];
 
 // 全量镜像域名映射：把版本 JSON / 库 / 资源文件里的官方域名改写到镜像对应路径

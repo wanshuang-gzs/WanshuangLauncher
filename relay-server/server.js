@@ -64,7 +64,7 @@ function defaultConfig() {
     tempPassword: makeTempPassword(),
     adminPhone: '',
     smsService: {
-      baseUrl: process.env.WSL_SMS_URL || 'http://43.108.54.93:8666',
+      baseUrl: process.env.WSL_SMS_URL || 'http://wanshuanglauncher.shejiaoquan.top:8666',
       apiKey: process.env.WSL_SMS_API_KEY || '',
     },
     bindings: [],
@@ -1136,7 +1136,7 @@ button:focus-visible,input:focus-visible{outline:2px solid rgba(124,199,255,.7);
         <div class="settings-card service-card">
           <div class="settings-head"><h3>统一账号服务</h3><span class="pill ok-pill">账号绑定</span></div>
           <p class="sub" id="smsState">未配置时将使用开发模式：验证码打印在服务器终端。</p>
-          <div class="field"><label for="smsBaseUrl">服务地址</label><input id="smsBaseUrl" placeholder="http://43.108.54.93:8666"></div>
+          <div class="field"><label for="smsBaseUrl">服务地址</label><input id="smsBaseUrl" placeholder="http://wanshuanglauncher.shejiaoquan.top:8666"></div>
           <div class="field"><label for="smsApiKey">旧版短信 API Key（可留空）</label><input id="smsApiKey" type="password" placeholder="已配置时留空保持不变"></div>
           <div class="hint">账号登录与服务器绑定只需要服务地址；API Key 仅旧版短信发送接口使用，普通玩家无需配置。</div>
           <div class="msg" id="smsMsg"></div>
