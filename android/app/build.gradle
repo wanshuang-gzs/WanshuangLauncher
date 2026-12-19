@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.wanshuang.launcher'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.wanshuang.launcher"
+        minSdk 24
+        // 保持 targetSdk 28：安卓 10+ 只对 targetSdk>=29 的应用禁止执行私有目录下的二进制，
+        // 而启动 Minecraft 必须能执行 runtime/java/bin/java。
+        targetSdk 28
+        versionCode 129
+        versionName "1.2.9"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['src/main/java']
+            assets.srcDirs = ['src/main/assets']
+        }
+    }
+
+    packagingOptions {
+        // 前端页面保持原样打包，不压缩 html/js/css
+        androidResources {
+            noCompress 'html', 'js', 'css'
+        }
+    }
+}
+
+// 项目零第三方依赖：HTTP/JSON/解压全部使用 Android 框架自带能力，安装包约 300KB。
+dependencies {
+}

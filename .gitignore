@@ -10,3 +10,14 @@ play.js
 .DS_Store
 /terracotta.exe
 easytier-bin/
+
+# Android 本地构建产物、签名密钥与预打包运行时资源不入库
+android/keystore/
+android/app/libs-arm64/
+android/app/src/main/assets/jre/
+android/app/src/main/assets/lwjgl/
+android/app/src/main/assets/probe/
+android/build/
+*.apk
+*.idsig
+.work/
