@@ -25,7 +25,29 @@ const MIRRORS = [
   { name: 'BMCLAPI', url: 'https://bmclapi2.bangbang93.com' },
   { name: 'MCIM', url: 'https://download.mcimirror.top' },
   { name: 'MC-SDK', url: 'https://mc-sdk.xinghai.dev' },
+  // 自有懒加载缓存镜像：首次回源拉取并落盘，后续直接命中缓存
+  { name: '晚霜镜像', url: 'http://43.108.54.93:8668', fullMirror: true },
 ];
+
+// 全量镜像域名映射：把版本 JSON / 库 / 资源文件里的官方域名改写到镜像对应路径
+function mapMcDownloadUrl(url) {
+  if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) return url;
+  const m = MIRRORS[currentMirror];
+  if (!m || !m.fullMirror) return url;
+  try {
+    const u = new URL(url);
+    const base = m.url.replace(/\/+$/, '');
+    const h = u.hostname.toLowerCase();
+    const rest = u.pathname + u.search;
+    if (['piston-meta.mojang.com', 'launchermeta.mojang.com', 'piston-data.mojang.com', 'launcher.mojang.com'].includes(h)) return base + rest;
+    if (h === 'libraries.minecraft.net') return base + '/maven' + rest;
+    if (['maven.minecraftforge.net', 'maven.fabricmc.net', 'maven.neoforged.net', 'maven.quiltmc.org'].includes(h)) return base + '/maven' + rest;
+    if (h === 'meta.fabricmc.net') return base + '/fabric-meta' + rest;
+    if (h === 'meta.quiltmc.org') return base + '/quilt-meta' + rest;
+    if (h === 'resources.download.minecraft.net') return base + '/assets' + rest;
+  } catch {}
+  return url;
+}
 const MODRINTH_API = 'https://api.modrinth.com/v2';
 let mainWindow = null;
 let splashWin = null;
@@ -637,6 +659,16 @@ ipcMain.handle('mc:installVersion', async (_, versionId) => {
 
 // ── Download with retry ──
 async function downloadWithRetry(url, dest, retries = 3, onProgress) {
+  // 全量镜像开启时优先走镜像，多次失败后回退原地址，避免镜像故障导致资源下不下来
+  const mapped = mapMcDownloadUrl(url);
+  const targets = mapped !== url ? [mapped, url] : [url];
+  for (const target of targets) {
+    if (await downloadOnceWithRetry(target, dest, retries, onProgress)) return true;
+  }
+  return false;
+}
+
+async function downloadOnceWithRetry(url, dest, retries = 3, onProgress) {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       const dir = path.dirname(dest);
@@ -847,7 +879,10 @@ async function installLoaderInternal({ mcVersion, loaderName, loaderType, loader
           try {
             const manifest = await httpGet(mirrorUrl('/mc/game/version_manifest_v2.json'));
             const verEntry = manifest?.versions?.find(v => v.id === mcVersion);
-            if (verEntry?.url) baseMeta = await httpGet(verEntry.url);
+            if (verEntry?.url) {
+              const mapped = mapMcDownloadUrl(verEntry.url);
+              try { baseMeta = await httpGet(mapped) } catch (e) { if (mapped !== verEntry.url) baseMeta = await httpGet(verEntry.url); else throw e }
+            }
           } catch {}
         }
         const clientUrl = baseMeta?.downloads?.client?.url;
@@ -1997,7 +2032,8 @@ async function resolveVersion(versionId) {
     const manifest = await httpGet(mirrorUrl('/mc/game/version_manifest_v2.json'));
     const entry = manifest?.versions?.find(v => v.id === versionId);
     if (!entry) throw new Error('Version not found: ' + versionId);
-    meta = await httpGet(entry.url);
+    const mapped = mapMcDownloadUrl(entry.url);
+    try { meta = await httpGet(mapped) } catch (e) { if (mapped !== entry.url) meta = await httpGet(entry.url); else throw e }
     const dir = path.dirname(localPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(localPath, JSON.stringify(meta, null, 2), 'utf8');
