@@ -15,6 +15,7 @@
  *   /assets/<2hex>/<hash>              resources.download.minecraft.net
  *   /fabric-meta/...                   meta.fabricmc.net
  *   /quilt-meta/...                    meta.quiltmc.org
+ *   /img?url=<encoded>                 资源预览图代理（Modrinth / ForgeCDN 域名白名单）
  *   /health                           健康检查
  */
 
@@ -176,13 +177,13 @@ function fetchStream(urlStr, range, redirects, cb) {
 }
 
 // ── 缓存文件读取与 Range 支持 ──
-function serveCachedFile(filePath, pathname, req, res, cacheState) {
+function serveCachedFile(filePath, pathname, req, res, cacheState, contentTypeOverride) {
   let st;
   try { st = fs.statSync(filePath); } catch { return false; }
   if (!st.isFile()) return false;
 
   const headers = {
-    'Content-Type': contentTypeFor(pathname),
+    'Content-Type': contentTypeOverride || contentTypeFor(pathname),
     'Accept-Ranges': 'bytes',
     'X-WSL-Cache': cacheState,
     'Cache-Control': 'public, max-age=3600',
@@ -392,16 +393,44 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const upstreams = resolveUpstreams(pathname);
-  if (upstreams.length === 0) {
-    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, error: 'unsupported path' }));
-    return;
+  let upstreams;
+  let cachePath;
+  let contentTypeOverride = null;
+
+  // 资源预览图代理：/img?url=<原始图片地址>，仅允许 Modrinth / ForgeCDN 图片域名
+  if (pathname === '/img') {
+    const targetRaw = url.searchParams.get('url') || '';
+    let target;
+    try { target = new URL(targetRaw); } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'invalid url' }));
+      return;
+    }
+    const host = target.hostname.toLowerCase();
+    const allowed =
+      target.protocol === 'http:' || target.protocol === 'https:'
+        ? host === 'cdn.modrinth.com' || host.endsWith('.forgecdn.net') || host.endsWith('.modrinth.com')
+        : false;
+    if (!allowed) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'host not allowed' }));
+      return;
+    }
+    upstreams = [target.toString()];
+    cachePath = cachePathFor('/img/' + target.toString());
+    contentTypeOverride = contentTypeFor(target.pathname);
+  } else {
+    upstreams = resolveUpstreams(pathname);
+    if (upstreams.length === 0) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'unsupported path' }));
+      return;
+    }
+    cachePath = cachePathFor(pathname);
   }
 
-  const cachePath = cachePathFor(pathname);
   if (req.method === 'GET' && !req.headers.range) {
-    if (serveCachedFile(cachePath, pathname, req, res, 'HIT')) {
+    if (serveCachedFile(cachePath, pathname, req, res, 'HIT', contentTypeOverride)) {
       stats.hits++;
       return;
     }
@@ -409,7 +438,7 @@ const server = http.createServer((req, res) => {
     // Range / HEAD 且文件已缓存：直接由缓存提供
     let exists = false;
     try { exists = fs.statSync(cachePath).isFile(); } catch {}
-    if (exists && serveCachedFile(cachePath, pathname, req, res, 'HIT')) {
+    if (exists && serveCachedFile(cachePath, pathname, req, res, 'HIT', contentTypeOverride)) {
       stats.hits++;
       return;
     }
