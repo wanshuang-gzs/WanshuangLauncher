@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 套壳版打包脚本：ZalithLauncher2 2.8.2 底包（apktool 解码于 ../.work/zdec）
-#   + 晚霜启动器 WebView UI / 功能层 Java（编译为 classes4.dex）
+#   + 万双启动器 WebView UI / 功能层 Java（编译为 classes4.dex）
 # 用法：./build-shell.sh
 set -euo pipefail
 
@@ -53,7 +53,7 @@ mkdir -p "$OUT"
 rm -rf "$WORK"
 mkdir -p "$WORK/classes" "$WORK/libs" "$WORK/dex"
 
-echo "▸ 1/6 编译晚霜功能层 Java"
+echo "▸ 1/6 编译万双功能层 Java"
 set +e
 JAVAC_OUT=$(javac -source 8 -target 8 -encoding UTF-8 -nowarn \
   -bootclasspath "$PLATFORM${SEP}$BT/core-lambda-stubs.jar" \

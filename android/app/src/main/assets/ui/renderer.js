@@ -155,10 +155,6 @@ function applyLang() {
   document.querySelectorAll('[placeholder][data-i18n]').forEach(el => {
     el.placeholder = t(el.dataset.i18n);
   });
-  // 品牌名：中文「晚霜启动器」，英文「WanshuangLauncher」
-  const brand = document.getElementById('titlebar-title');
-  if (brand) brand.textContent = lang === 'en' ? 'WanshuangLauncher' : '晚霜启动器';
-  document.title = lang === 'en' ? 'WanshuangLauncher' : '晚霜启动器 WanshuangLauncher';
 }
 
 function $(id) { return document.getElementById(id) }
