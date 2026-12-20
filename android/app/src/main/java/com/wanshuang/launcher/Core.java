@@ -19,7 +19,8 @@ import java.io.File;
  */
 public final class Core {
 
-    public static final String VERSION_NAME = "v1.3.5-android.4";
+    /** 兜底版本号；实际版本以 APK 清单 versionName 为准（attach 时读取，避免与构建版本不一致） */
+    public static String VERSION_NAME = "v1.3.5-android.5";
 
     static Context ctx;
     static SharedPreferences prefs;
@@ -28,13 +29,28 @@ public final class Core {
 
     private Core() {}
 
+    /** 从 PackageManager 读取真实 versionName，避免代码里硬编码的版本号落后于实际 APK。 */
+    private static void refreshVersionName() {
+        try {
+            if (ctx == null) return;
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            String vn = pi == null ? null : pi.versionName;
+            if (vn != null && !vn.trim().isEmpty()) {
+                vn = vn.trim();
+                VERSION_NAME = vn.startsWith("v") || vn.startsWith("V") ? vn : ("v" + vn);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** 供非主进程（:game 等）调用：只挂上下文，不做日志轮转等重活 */
     static void attachProcess(Context c) {
         if (ctx == null && c != null) ctx = c.getApplicationContext();
+        refreshVersionName();
     }
 
     static void attach(Context c) {
         ctx = c.getApplicationContext();
+        refreshVersionName();
         prefs = ctx.getSharedPreferences("wsl", Context.MODE_PRIVATE);
         rotateLogOnce();
         try {
