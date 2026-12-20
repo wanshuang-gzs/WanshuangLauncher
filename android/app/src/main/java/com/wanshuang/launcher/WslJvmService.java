@@ -29,6 +29,7 @@ public final class WslJvmService extends Service {
     static final String EXTRA_JAVA = "wsl.java";
     static final String EXTRA_JAR = "wsl.jar";
     static final String EXTRA_MC = "wsl.mc";
+    static final String EXTRA_MIRROR = "wsl.mirror";
     static final String LOG_NAME = "latest_wsljvm.log";
     /** 退出码标记行，客户端按这个解析 */
     static final String MARK = "__WSL_JVM_EXIT__=";
@@ -78,6 +79,7 @@ public final class WslJvmService extends Service {
         String javaPath = intent.getStringExtra(EXTRA_JAVA);
         String jarPath = intent.getStringExtra(EXTRA_JAR);
         String mcPath = intent.getStringExtra(EXTRA_MC);
+        String mirror = intent.getStringExtra(EXTRA_MIRROR);
         out("WSL JVM 宿主启动 pid=" + Process.myPid() + " java=" + javaPath);
         if (javaPath == null || jarPath == null || mcPath == null) {
             out("参数不完整，放弃");
@@ -183,7 +185,7 @@ public final class WslJvmService extends Service {
         }
 
         // 6) 启动 JVM
-        List<String> argv = buildArgs(javaPath, home, jarPath, mcPath);
+        List<String> argv = buildArgs(javaPath, home, jarPath, mcPath, mirror);
         for (String a : argv) out("      arg: " + a);
         out("[5/6] 即将调用 JLI_Launch —— 如果本文件在此行之后再也没有新内容，"
                 + "说明 JVM 在初始化阶段被直接干掉（原生崩溃/被杀），不是安装器的问题");
@@ -251,7 +253,7 @@ public final class WslJvmService extends Service {
         return sb.toString();
     }
 
-    private static List<String> buildArgs(String javaPath, File home, String jarPath, String mcPath) {
+    private static List<String> buildArgs(String javaPath, File home, String jarPath, String mcPath, String mirror) {
         String cache = Core.ctx.getCacheDir().getAbsolutePath();
         List<String> a = new ArrayList<String>();
         a.add(javaPath);
@@ -270,6 +272,11 @@ public final class WslJvmService extends Service {
         a.add(jarPath);
         a.add("--installClient");
         a.add(mcPath);
+        // 官方安装器默认从 maven.minecraftforge.net 串行拉库，国内极慢；有镜像时显式指定
+        if (mirror != null && !mirror.trim().isEmpty()) {
+            a.add("--mirror");
+            a.add(mirror.trim());
+        }
         return a;
     }
 

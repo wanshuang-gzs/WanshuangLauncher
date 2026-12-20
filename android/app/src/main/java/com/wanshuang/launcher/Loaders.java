@@ -240,8 +240,11 @@ public final class Loaders {
             return -1;
         }
         rp.log("安装器: " + check);
+        // 官方安装器不指定 --mirror 时会从 maven.minecraftforge.net 串行下载，国内经常卡死/失败
+        String mirror = Http.forgeMavenMirror();
+        if (!mirror.isEmpty()) rp.log("安装器镜像源: " + mirror);
         rp.log("正在用独立内核进程运行安装器（Java 17，已关闭渲染层）...");
-        int code = WslJvm.run(javaPath, installer, Core.mcDir(), new WslJvm.Log() {
+        int code = WslJvm.run(javaPath, installer, Core.mcDir(), mirror, new WslJvm.Log() {
             public void log(String msg) { rp.log(msg); }
         }, 15L * 60L * 1000L);
         if (code == WslJvm.ERR_NOT_STARTED) {
@@ -250,7 +253,8 @@ public final class Loaders {
             String args = "-Djava.io.tmpdir=\"" + cache + "\""
                     + " -Dfile.encoding=UTF-8 -Duser.language=en -Duser.country=US"
                     + " -jar \"" + installer.getAbsolutePath() + "\""
-                    + " --installClient \"" + Core.mcDir().getAbsolutePath() + "\"";
+                    + " --installClient \"" + Core.mcDir().getAbsolutePath() + "\""
+                    + (mirror.isEmpty() ? "" : " --mirror \"" + mirror + "\"");
             code = InstallerJvm.run(javaPath, args, new InstallerJvm.Log() {
                 public void log(String msg) { rp.log(msg); }
             }, 15L * 60L * 1000L);
@@ -294,13 +298,18 @@ public final class Loaders {
 
     private static int runInstallerExec(String javaPath, File installer, Reporter rp) {
         try {
-            String[] args = {
-                    "-Djava.io.tmpdir=" + Core.ctx.getCacheDir().getAbsolutePath(),
-                    "-jar",
-                    installer.getAbsolutePath(),
-                    "--installClient",
-                    Core.mcDir().getAbsolutePath()
-            };
+            String mirror = Http.forgeMavenMirror();
+            List<String> argList = new java.util.ArrayList<String>();
+            argList.add("-Djava.io.tmpdir=" + Core.ctx.getCacheDir().getAbsolutePath());
+            argList.add("-jar");
+            argList.add(installer.getAbsolutePath());
+            argList.add("--installClient");
+            argList.add(Core.mcDir().getAbsolutePath());
+            if (!mirror.isEmpty()) {
+                argList.add("--mirror");
+                argList.add(mirror);
+            }
+            String[] args = argList.toArray(new String[0]);
             List<String> cmd = Shell.javaCommand(javaPath, args);
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(Core.mcDir());

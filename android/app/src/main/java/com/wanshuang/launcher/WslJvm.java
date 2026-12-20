@@ -60,7 +60,7 @@ final class WslJvm {
     /**
      * @return 安装器退出码（>=0 或 <0 的真实退出码）；或 ERR_* 常量
      */
-    static int run(String javaPath, File jar, File mcDir, Log out, long timeoutMs) {
+    static int run(String javaPath, File jar, File mcDir, String mirror, Log out, long timeoutMs) {
         long t0 = System.currentTimeMillis();
         File log = logFile();
         try { if (log.exists()) log.delete(); } catch (Throwable ignored) {}
@@ -83,6 +83,7 @@ final class WslJvm {
         it.putExtra(WslJvmService.EXTRA_JAVA, javaPath);
         it.putExtra(WslJvmService.EXTRA_JAR, jar.getAbsolutePath());
         it.putExtra(WslJvmService.EXTRA_MC, mcDir.getAbsolutePath());
+        if (mirror != null && !mirror.trim().isEmpty()) it.putExtra(WslJvmService.EXTRA_MIRROR, mirror.trim());
         try {
             if (Build.VERSION.SDK_INT >= 26) Core.ctx.startForegroundService(it);
             else Core.ctx.startService(it);

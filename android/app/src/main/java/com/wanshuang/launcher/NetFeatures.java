@@ -331,7 +331,7 @@ final class NetFeatures {
                 int fileId = f.optInt("id", 0);
                 String fileName = f.optString("fileName", "");
                 String downloadUrl = f.optString("downloadUrl", "");
-                if ((downloadUrl == null || downloadUrl.isEmpty()) && fileId > 0 && !fileName.isEmpty()) {
+                if ((downloadUrl == null || !downloadUrl.startsWith("http")) && fileId > 0 && !fileName.isEmpty()) {
                     // 第三方 API 偶尔不返回 downloadUrl，按 CurseForge CDN 规则回退拼接
                     downloadUrl = "https://edge.forgecdn.net/files/" + (fileId / 1000) + "/"
                             + String.format("%03d", fileId % 1000) + "/" + enc(fileName);

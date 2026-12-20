@@ -95,6 +95,18 @@ public final class Versions {
             JSONObject wsl = wslPack.isFile() ? new JSONObject(readText(wslPack)) : meta.optJSONObject("wslPack");
             if (wsl == null) return;
 
+            // Shell.launch 会把合并后的完整清单写回实例 json（含 mainClass + libraries，不含 inheritsFrom）。
+            // 这类已合并清单不能再补 inheritsFrom，否则每次启动都会把父版本参数重复拼接一遍。
+            boolean mergedManifest = !meta.optString("mainClass", "").trim().isEmpty() && meta.has("libraries");
+            if (mergedManifest) {
+                if (meta.has("inheritsFrom")) {
+                    meta.remove("inheritsFrom");
+                    writeText(metaFile(id), meta.toString(2));
+                }
+                ensureInstanceJar(id, new HashSet<String>());
+                return;
+            }
+
             String mc = wsl.optString("mcVersion", "");
             String loader = wsl.optString("loader", "vanilla");
             String parent = meta.optString("inheritsFrom", "");
@@ -135,11 +147,32 @@ public final class Versions {
 
     private static File findChainJar(String id, Set<String> seen) {
         if (id == null || id.isEmpty() || !seen.add(id)) return null;
-        File jar = new File(new File(Core.versionsDir(), id), id + ".jar");
+        File dir = new File(Core.versionsDir(), id);
+        File jar = new File(dir, id + ".jar");
         if (jar.isFile() && jar.length() > 0) return jar;
         JSONObject meta = rawReadMeta(id);
         String parent = meta == null ? "" : meta.optString("inheritsFrom", "");
-        return parent.isEmpty() ? null : findChainJar(parent, seen);
+        if (parent.isEmpty()) {
+            // 已合并清单的整合包实例没有 inheritsFrom，按 wsl-pack.json 里的加载器/原版版本找回父 jar
+            try {
+                File wslPack = new File(dir, "wsl-pack.json");
+                if (wslPack.isFile()) {
+                    JSONObject wsl = new JSONObject(readText(wslPack));
+                    String mc = wsl.optString("mcVersion", "");
+                    String loader = wsl.optString("loader", "vanilla");
+                    if (!mc.isEmpty()) {
+                        if (!"vanilla".equals(loader)) {
+                            File p = findChainJar(mc + "-" + loader, seen);
+                            if (p != null) return p;
+                        }
+                        File p = findChainJar(mc, seen);
+                        if (p != null) return p;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            return null;
+        }
+        return findChainJar(parent, seen);
     }
 
     private static void copyFile(File src, File dst) throws Exception {

@@ -458,6 +458,48 @@ public final class Shell {
         return v;
     }
 
+    /**
+     * Zalith 会按版本清单里的 jna 版本去 games/jna_dir/jna/<version>/libjnidispatch.so 找匹配的
+     * 原生库；正常流程由 Zalith 的组件解包任务完成，套壳版直接拉起 VMActivity 会跳过这一步，
+     * 导致 JNA 退回到 APK 自带的 7.0.2 原生库而与游戏内 jna-5.13.0.jar(期望 6.1.6) 冲突。
+     * 这里从 APK assets/runtimes/jna 里把各版本原生库解包到位。
+     */
+    private static void ensureJnaDir() {
+        try {
+            if (Core.ctx == null) return;
+            File base = new File(Core.ctx.getFilesDir(), "games/jna_dir/jna");
+            String[] versions = {"5.13.0", "5.14.0", "5.15.0", "5.16.0", "5.17.0", "5.18.0", "5.19.1"};
+            // 注意：1.20.1 版本清单里写的是 jna 5.12.1，但 Zalith LaunchArgs 会把实际 jar 换成 5.13.0，
+            // 而 assets 里没有 5.12.1 原生库；这里把 5.13.0(ABI 6.1.6) 的原生库同时放到 5.12.1 目录，
+            // 让 GameLauncher 按清单版本 5.12.1 也能找到匹配的原生库目录。
+            String[] dirs = {"5.12.1", "5.13.0", "5.14.0", "5.15.0", "5.16.0", "5.17.0", "5.18.0", "5.19.1"};
+            for (String v : dirs) {
+                File out = new File(new File(base, v), "libjnidispatch.so");
+                if (out.isFile() && out.length() > 10000) continue;
+                String assetVersion = "5.12.1".equals(v) ? "5.13.0" : v;
+                InputStream in = null;
+                try {
+                    in = Core.ctx.getAssets().open("runtimes/jna/" + assetVersion + "/natives/arm64-v8a/libjnidispatch.so");
+                    File dir = out.getParentFile();
+                    if (dir != null && !dir.isDirectory()) dir.mkdirs();
+                    FileOutputStream fos = new FileOutputStream(out);
+                    try {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                    } finally {
+                        fos.close();
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (in != null) try { in.close(); } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable t) {
+            Core.log("准备 JNA 原生库失败: " + t);
+        }
+    }
+
     static void applySettings(String runtimeName, int maxRam, String jvmArgs, int resW, int resH,
                               String renderer, int resolutionScale, boolean sustainedPerformance) throws Exception {
         Object mmkv = zalithMMKV();
@@ -477,6 +519,7 @@ public final class Shell {
             finalJvmArgs = forcedOpens + " " + finalJvmArgs;
         }
         ed.putString("jvmArgs", finalJvmArgs);
+        ensureJnaDir();
         String finalRenderer = normalizeRenderer(renderer);
         ed.putString("renderer", finalRenderer);
         ed.putBoolean("sustainedPerformance", sustainedPerformance);
@@ -761,11 +804,24 @@ public final class Shell {
 
     /** 从版本 JSON 递归推导 Minecraft 本体版本号（整合包 → 加载器 → 原版，供 Zalith old-key / 语言逻辑使用）。 */
     static String minecraftVersionOf(String versionId, JSONObject rawMeta) {
+        // 整合包实例（含已合并写入的清单）直接读取 wslPack.mcVersion，避免把实例 id 当成原版版本号
+        try {
+            JSONObject wsl = rawMeta == null ? null : rawMeta.optJSONObject("wslPack");
+            if (wsl != null && !wsl.optString("mcVersion", "").isEmpty()) return wsl.optString("mcVersion");
+            java.io.File wslFile = new java.io.File(new java.io.File(Core.versionsDir(), versionId), "wsl-pack.json");
+            if (wslFile.isFile()) {
+                JSONObject w = new JSONObject(Versions.readText(wslFile));
+                String mc = w.optString("mcVersion", "");
+                if (!mc.isEmpty()) return mc;
+            }
+        } catch (Throwable ignored) {}
         String cur = versionId;
         JSONObject meta = rawMeta;
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         while (true) {
             if (meta == null) meta = Versions.readMeta(cur);
+            JSONObject wsl = meta == null ? null : meta.optJSONObject("wslPack");
+            if (wsl != null && !wsl.optString("mcVersion", "").isEmpty()) return wsl.optString("mcVersion");
             String inh = meta == null ? "" : meta.optString("inheritsFrom", "");
             if (inh.isEmpty()) break;
             if (!seen.add(cur)) break;

@@ -26,12 +26,10 @@ public final class Launch {
             throw new Exception("版本清单缺少 mainClass，请重新安装版本或导入整合包");
         }
         java.io.File versionDir = new java.io.File(Core.versionsDir(), versionId);
+        // 旧版本写入的 wsl-pack-failed.json 不再作为阻断条件：个别模组拿不到下载源时
+        // 只记录在 wsl-pack-missing.json 中，实例仍应允许正常启动。
         java.io.File failedMark = new java.io.File(versionDir, "wsl-pack-failed.json");
-        if (failedMark.isFile()) {
-            int failed = 0;
-            try { failed = new org.json.JSONArray(Versions.readText(failedMark)).length(); } catch (Exception ignored) {}
-            throw new Exception("整合包仍有 " + (failed > 0 ? failed + " 个" : "") + "文件未下载完成。请回到资源中心重试导入；已阻止启动残缺实例。");
-        }
+        if (failedMark.isFile()) failedMark.delete();
 
         String current = versionId;
         JSONObject currentMeta = rawMeta;
@@ -84,6 +82,8 @@ public final class Launch {
                 launching = true;
             }
             try {
+                // 已导入的旧实例在启动前也应用一次 TIL 兼容补丁（幂等，无 TIL 则直接跳过）
+                TilPatch.applyToInstance(new java.io.File(Core.versionsDir(), versionId));
                 JSONObject rawMeta = Versions.readMeta(versionId);
                 JSONObject meta = Versions.resolve(versionId);
                 validateLaunchable(versionId, rawMeta, meta);

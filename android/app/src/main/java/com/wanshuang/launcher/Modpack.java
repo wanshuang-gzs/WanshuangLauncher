@@ -293,15 +293,28 @@ public final class Modpack {
             }
             Core.log("已写入整合包配置: overrides " + ov + " 个" + (cf ? "" : ", client-overrides " + cov + " 个"));
 
+            // Android JVM 兼容补丁：TIL 模组库默认的 NativeDriver 依赖 glibc 原生库，在 Android 上会崩溃
+            TilPatch.applyToInstance(instanceDir);
+
             File failedMark = new File(instanceDir, "wsl-pack-failed.json");
+            File missingMark = new File(instanceDir, "wsl-pack-missing.json");
+            // 旧版本留下的阻断标记不再生效，避免已导入的实例被永久拦截
+            if (failedMark.exists()) failedMark.delete();
             if (!failed.isEmpty()) {
-                Versions.writeText(failedMark, new JSONArray(failed).toString(2));
-                Core.log("有 " + failed.size() + " 个文件下载失败，已阻止该残缺实例启动");
-                rp.progress("error", "仍有 " + failed.size() + " 个文件下载失败，请重试导入", 0);
-                res.put("success", false);
-                res.put("error", "整合包未完整导入：还有 " + failed.size() + " 个文件下载失败。请检查网络后重试，失败清单已保留。");
+                // CurseForge 部分文件作者关闭了第三方分发（API 不返回 downloadUrl，MCIM/官方 CDN 也拿不到），
+                // 这类单个文件缺失不应阻断整个整合包导入与启动：记录缺失清单后继续完成实例创建。
+                Versions.writeText(missingMark, new JSONArray(failed).toString(2));
+                Core.log("有 " + failed.size() + " 个文件无法下载，已跳过并继续导入: " + failed);
+                rp.progress("done", "导入完成（" + failed.size() + " 个文件缺失，已跳过）", 100);
+                res.put("success", true);
+                StringBuilder warn = new StringBuilder("以下文件无法从下载源获取，已跳过：");
+                for (int i = 0; i < failed.size(); i++) {
+                    if (i > 0) warn.append("、");
+                    warn.append(failed.get(i));
+                }
+                res.put("warning", warn.toString());
             } else {
-                if (failedMark.exists()) failedMark.delete();
+                if (missingMark.exists()) missingMark.delete();
                 rp.progress("done", "导入完成", 100);
                 res.put("success", true);
             }
@@ -380,58 +393,99 @@ public final class Modpack {
         if (files.isEmpty()) return failed;
         File modsDir = new File(instanceDir, "mods");
         if (!modsDir.exists()) modsDir.mkdirs();
-        ExecutorService pool = Executors.newFixedThreadPool(4);
         final int total = files.size();
         final int[] finished = {0};
-        List<Future<?>> futures = new ArrayList<>();
-        for (JSONObject f : files) {
-            futures.add(pool.submit(() -> {
-                int projectId = f.optInt("projectID");
-                int fileId = f.optInt("fileID");
-                String label = "CurseForge " + projectId + "/" + fileId;
-                try {
-                    JSONObject data = NetFeatures.cfFile(String.valueOf(projectId), String.valueOf(fileId));
-                    String fileName = data.optString("fileName", "");
-                    if (fileName == null || fileName.isEmpty()) fileName = "mod-" + projectId + "-" + fileId + ".jar";
-                    fileName = fileName.replaceAll("[\\\\/:*?\"<>|]", "_");
-                    String directUrl = data.optString("downloadUrl", "");
-                    if (directUrl == null || directUrl.isEmpty()) directUrl = forgeCdnUrl(fileId, fileName);
-                    File dest = new File(modsDir, fileName);
-                    if (dest.exists() && dest.length() > 0) return null;
-                    File parent = dest.getParentFile();
-                    if (parent != null) parent.mkdirs();
+        List<JSONObject> pending = new ArrayList<>(files);
+        // 首次全量下载后，对失败项再重试一轮，避免镜像偶发 502/超时被当成永久失败
+        for (int pass = 0; pass < 2 && !pending.isEmpty(); pass++) {
+            final boolean firstPass = pass == 0;
+            final List<JSONObject> retry = new ArrayList<>();
+            ExecutorService pool = Executors.newFixedThreadPool(4);
+            List<Future<?>> futures = new ArrayList<>();
+            for (JSONObject f : pending) {
+                futures.add(pool.submit(() -> {
+                    int projectId = f.optInt("projectID");
+                    int fileId = f.optInt("fileID");
+                    String label = "CurseForge " + projectId + "/" + fileId;
+                    String missingName = label;
                     boolean ok = false;
-                    for (String url : cfDownloadCandidates(directUrl, fileId, fileName)) {
-                        if (url == null || url.isEmpty()) continue;
-                        Core.log("CF 下载候选: " + fileName + " → " + url);
-                        if (Http.download(url, dest, null, 3)) {
+                    try {
+                        JSONObject data = NetFeatures.cfFile(String.valueOf(projectId), String.valueOf(fileId));
+                        String fileName = data.optString("fileName", "");
+                        if (fileName == null || fileName.isEmpty()) fileName = "mod-" + projectId + "-" + fileId + ".jar";
+                        fileName = fileName.replaceAll("[\\\\/:*?\"<>|]", "_");
+                        missingName = "mods/" + fileName;
+                        // 注意：Android 自带 org.json 的 optString 会把 JSON null 变成字符串 "null"，
+                        // CurseForge 未开放 API 分发时会返回 downloadUrl:null，必须按非 http 地址回退拼接 CDN
+                        String directUrl = data.optString("downloadUrl", "");
+                        if (directUrl == null || !directUrl.startsWith("http")) directUrl = forgeCdnUrl(fileId, fileName);
+                        File dest = new File(modsDir, fileName);
+                        if (dest.exists() && isValidArchive(dest, fileName)) {
                             ok = true;
-                            break;
+                            return null;
+                        }
+                        if (dest.exists()) dest.delete();
+                        File parent = dest.getParentFile();
+                        if (parent != null) parent.mkdirs();
+                        for (String url : cfDownloadCandidates(directUrl, fileId, fileName)) {
+                            if (url == null || url.isEmpty()) continue;
+                            Core.log("CF 下载候选: " + fileName + " → " + url);
+                            if (Http.download(url, dest, null, 3) && isValidArchive(dest, fileName)) {
+                                ok = true;
+                                break;
+                            }
+                            if (dest.exists()) dest.delete();
+                        }
+                    } catch (Exception e) {
+                        Core.log("下载失败: " + label + " - " + e.getMessage());
+                    }
+                    if (!ok) {
+                        if (firstPass) {
+                            synchronized (retry) { retry.add(f); }
+                        } else {
+                            synchronized (failed) { failed.add(missingName); }
+                            Core.log("下载失败（已跳过）: " + label + " (" + missingName + ")");
                         }
                     }
-                    if (!ok && dest.exists()) dest.delete();
-                    if (!ok) {
-                        synchronized (failed) { failed.add("mods/" + fileName); }
-                        Core.log("下载失败: " + label + " (" + fileName + ")");
+                    if (firstPass) {
+                        int n;
+                        synchronized (finished) { n = ++finished[0]; }
+                        if (n % 2 == 0 || n == total) {
+                            rp.progress("mods", "正在下载整合包文件 " + n + "/" + total, base + (int) (n * (span - base) / (double) total));
+                        }
                     }
-                } catch (Exception e) {
-                    synchronized (failed) { failed.add(label); }
-                    Core.log("下载失败: " + label + " - " + e.getMessage());
-                } finally {
-                    int n;
-                    synchronized (finished) { n = ++finished[0]; }
-                    if (n % 2 == 0 || n == total) {
-                        rp.progress("mods", "正在下载整合包文件 " + n + "/" + total, base + (int) (n * (span - base) / (double) total));
-                    }
-                }
-                return null;
-            }));
+                    return null;
+                }));
+            }
+            for (Future<?> fu : futures) {
+                try { fu.get(); } catch (Exception ignored) {}
+            }
+            pool.shutdown();
+            pending = retry;
+            if (!pending.isEmpty()) {
+                Core.log("有 " + pending.size() + " 个文件首次下载失败，正在重试...");
+                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+            }
         }
-        for (Future<?> fu : futures) {
-            try { fu.get(); } catch (Exception ignored) {}
-        }
-        pool.shutdown();
         return failed;
+    }
+
+    /** 校验下载结果是否像有效文件：jar/zip 必须是合法 ZIP 头，其它文件至少非空。 */
+    private static boolean isValidArchive(File f, String fileName) {
+        if (!f.isFile() || f.length() <= 0) return false;
+        String lower = fileName == null ? "" : fileName.toLowerCase();
+        if (lower.endsWith(".jar") || lower.endsWith(".zip")) {
+            if (f.length() < 64) return false;
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                byte[] head = new byte[4];
+                if (in.read(head) < 4) return false;
+                // 普通 ZIP 头 "PK\3\4"；空包/异常包不是合法模组文件
+                return head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** CurseForge API 不返回 downloadUrl 时，按 CDN 规则拼出直链 */
@@ -448,7 +502,7 @@ public final class Modpack {
     /** 国内访问 edge.forgecdn.net 不稳定，先走 MCIM CDN 镜像，再回退官方 CDN。 */
     private static List<String> cfDownloadCandidates(String directUrl, int fileId, String fileName) {
         List<String> urls = new ArrayList<>();
-        String edge = directUrl == null || directUrl.isEmpty() ? forgeCdnUrl(fileId, fileName) : directUrl;
+        String edge = (directUrl != null && directUrl.startsWith("http")) ? directUrl : forgeCdnUrl(fileId, fileName);
         String mirrored = mcimForgeCdnUrl(edge);
         if (mirrored != null && !mirrored.isEmpty() && !mirrored.equals(edge)) urls.add(mirrored);
         if (edge != null && !edge.isEmpty()) urls.add(edge);
@@ -457,8 +511,9 @@ public final class Modpack {
 
     private static String mcimForgeCdnUrl(String url) {
         if (url == null || url.isEmpty()) return "";
-        String host = "https://edge.forgecdn.net";
-        if (url.startsWith(host)) return "https://mod.mcimirror.top" + url.substring(host.length());
+        for (String host : new String[]{"https://edge.forgecdn.net", "https://mediafilez.forgecdn.net"}) {
+            if (url.startsWith(host)) return "https://mod.mcimirror.top" + url.substring(host.length());
+        }
         return url;
     }
 

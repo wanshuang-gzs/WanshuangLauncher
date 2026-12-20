@@ -235,6 +235,17 @@ public final class Http {
         return url;
     }
 
+    /**
+     * Forge/NeoForge 官方安装器使用的 Maven 镜像根地址（对应安装器 --mirror 参数）。
+     * 不经过镜像时返回空串，安装器走默认官方源。
+     */
+    static String forgeMavenMirror() {
+        int i = mirrorIndex();
+        if (i == 4) return WANSHUANG_MIRROR_URL + "/maven";
+        if (i == 1 || i == 2 || i == 3) return "https://bmclapi2.bangbang93.com/maven";
+        return "";
+    }
+
     /** 拉取 Mojang JSON：先试当前镜像，镜像失败回退原始官方地址，最后再试 BMCLAPI。 */
     static JSONObject getJsonMojangWithFallback(String url) throws Exception {
         Exception last = null;
