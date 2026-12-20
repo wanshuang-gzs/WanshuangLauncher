@@ -1960,7 +1960,7 @@ async function checkForUpdates(manual) {
 function openChannelModal() { $('channelModal').classList.add('active') }
 function closeChannelModal() { $('channelModal').classList.remove('active') }
 
-// ── AI Bot ──
+// ── AI Bot ──（手机版已替换并更新成智能助手）
 // ── Bot State ──
 let _botConnected = false
 

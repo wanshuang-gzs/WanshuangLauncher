@@ -59,8 +59,7 @@ const I18N = {
     acctNotSelected:'账号未选择',acctNoSelectBody:'当前未选择任何账号，是否以未登录匿名状态启动游戏？',
     acctNoSelectNote:'未登录模式下大部分多人联机服务器无法正常进入',
     launchAnon:'确认启动',
-    aiBot:'AI队友',botConnect:'连接设置',botBtnConnect:'连接',botBtnDisconnect:'断开',
-    botCommand:'指令控制',botEmpty:'连接机器人后操作日志将显示在此',
+    aiBot:'智能助手',
 
 
 
@@ -117,8 +116,7 @@ const I18N = {
     acctNotSelected:'No Account Selected',acctNoSelectBody:'No account selected. Launch as anonymous offline player?',
     acctNoSelectNote:'Offline mode cannot access most multiplayer servers',
     launchAnon:'Launch Anonymously',
-    aiBot:'AI Bot',botConnect:'Connection',botBtnConnect:'Connect',botBtnDisconnect:'Disconnect',
-    botCommand:'Commands',botEmpty:'Bot logs will appear here',
+    aiBot:'AI Assistant',
 
 
 
@@ -589,7 +587,7 @@ function switchPage(page) {
   if (page === 'resources') { resPage = 0; resDataAll = []; resHasMore = true; loadResources(true) }
   if (page === 'skins') { if (skinList.length === 0) loadSkins(true) }
   if (page === 'mirror') loadMirrors();
-  if (page === 'bot') loadApiConfig();
+  if (page === 'bot') asstOnPageShow();
   if (page === 'multiplayer') mpInit();
   if (window.wslDownloadUI) window.wslDownloadUI.setActive(page === 'downloads');
   if (page === 'downloads' && $('content')) $('content').scrollTop = 0;
@@ -1613,7 +1611,7 @@ async function translateBody() {
   }
 }
 
-async function showResourceDetail(projectId) {
+async function showResourceDetail(projectId, forceSource) {
   const page = $('page-resdetail');
   const content = $('resDetailContent');
   $('page-resources').classList.remove('active');
@@ -1622,7 +1620,7 @@ async function showResourceDetail(projectId) {
 
   content.innerHTML = '<div class="spinner"></div>';
   const hit = resDataAll.find(r => String(r.project_id) === String(projectId));
-  const isCf = hit ? !!hit.isCurseForge : resSource === 'curseforge';
+  const isCf = forceSource ? forceSource === 'curseforge' : (hit ? !!hit.isCurseForge : resSource === 'curseforge');
   currentDetailSource = isCf ? 'curseforge' : 'modrinth';
   let detail = null;
   try {
@@ -2018,6 +2016,8 @@ async function checkForUpdates(manual) {
     }
     if (r.hasUpdate) {
       window.__wslUpdateAsset = (r.assets && r.assets.length) ? r.assets[0] : null;
+      // 应用内安装失败时回退到 GitHub 发布页（安卓端 mobile.js 会读取）
+      window.__wslUpdateReleaseUrl = r.releaseUrl || (r.url && !/\.apk(\?|$)/i.test(r.url) ? r.url : 'https://github.com/wanshuang-gzs/WanshuangLauncher/releases');
       if (!manual && localStorage.getItem('wsl_skip_update') === r.latest) return;
       const notes = (r.notes || '').replace(/\s+/g, ' ').trim().slice(0, 200);
       const msg = t('newVersionMsg', r.latest, r.current) + (notes ? ' — ' + notes : '');
@@ -2033,371 +2033,542 @@ async function checkForUpdates(manual) {
 function openChannelModal() { $('channelModal').classList.add('active') }
 function closeChannelModal() { $('channelModal').classList.remove('active') }
 
-// ── AI Bot ──
-// ── Bot State ──
-let _botConnected = false
+// ── 智能助手（替换原 AI 队友） ──
+// 用户自填 OpenAI 兼容 API Key；顶部心跳卡片展示连通性；
+// 启用且连通正常时模组详情翻译优先走智能助手，失败回退内置翻译。
+let _asstCfg = { enabled: false, provider: 'deepseek', baseUrl: '', model: '', apiKey: '', hasKey: false, lastTest: null };
+let _asstPresets = {};
+let _asstLabels = {};
+let _asstState = 'off';
+let _asstLatency = 0;
+let _asstError = '';
+let _asstLastTestAt = 0;
+let _asstBusy = false;
+let _asstResData = [];
+let _heartPhase = 0;
+let _heartLast = 0;
 
-function botLog(type, msg) {
-  const log = $('botLog')
-  if (!log) return
-  const empty = log.querySelector('.empty-text')
-  if (empty) empty.remove()
-  const d = document.createElement('div')
-  d.className = 'log-msg ' + (type || 'info')
-  d.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg
-  log.appendChild(d)
-  log.scrollTop = log.scrollHeight
+function asstComputeState() {
+  if (_asstBusy) return 'testing';
+  if (!_asstCfg.enabled) return 'off';
+  if (!_asstCfg.hasKey) return 'unconfigured';
+  const lt = _asstCfg.lastTest;
+  if (lt && typeof lt === 'object') return lt.ok ? 'ok' : 'fail';
+  return 'idle';
 }
 
-async function botConnect() {
-  const host = $('botHost').value.trim() || 'localhost'
-  const port = parseInt($('botPort').value) || 25565
-  const name = $('botName').value.trim() || 'AI_Teammate'
-  const auth = $('botAuth').value
-  const btn = $('botConnectBtn')
-  btn.disabled = true; btn.textContent = '连接中...'
+function asstHeartStyle() {
+  switch (_asstState) {
+    case 'ok':
+      return { color: '#34d399', amp: Math.min(22, 14 + Math.max(0, 10 - _asstLatency / 200)), cycles: 2.4, speed: 0.85, glow: 10, pulse: false };
+    case 'testing':
+      return { color: '#22d3ee', amp: 14, cycles: 3.6, speed: 2.2, glow: 8, pulse: true };
+    case 'fail':
+      return { color: '#f87171', amp: 5, cycles: 1.6, speed: 0.45, glow: 6, pulse: true };
+    case 'idle':
+      return { color: '#a78bfa', amp: 10, cycles: 2.6, speed: 1.1, glow: 8, pulse: false };
+    case 'unconfigured':
+      return { color: '#94a3b8', amp: 3, cycles: 1.2, speed: 0.35, glow: 0, pulse: false };
+    default:
+      return { color: '#94a3b8', amp: 1.5, cycles: 1.0, speed: 0.2, glow: 0, pulse: false };
+  }
+}
 
-  const r = await window.wsl.botConnect({ host, port, username: name, auth })
-  btn.disabled = false; btn.textContent = t('botBtnConnect')
-  if (r.ok) {
-    _botConnected = true
-    $('botConnectBtn').style.display = 'none'
-    $('botDisconnectBtn').style.display = ''
-    $('botHudCard').style.display = ''
-    botLog('ok', '机器人 ' + name + ' 已加入游戏')
-    botRefreshStatus()
+function asstEcg(t) {
+  const p = t - Math.floor(t);
+  const g = (x, c, w) => Math.exp(-Math.pow((x - c) / w, 2));
+  return 0.12 * g(p, 0.12, 0.035)
+    - 0.18 * g(p, 0.27, 0.018)
+    + 1.0 * g(p, 0.31, 0.014)
+    - 0.34 * g(p, 0.35, 0.018)
+    + 0.24 * g(p, 0.55, 0.055);
+}
+
+function asstHeartLoop(ts) {
+  requestAnimationFrame(asstHeartLoop);
+  const page = document.getElementById('page-bot');
+  if (!page || !page.classList.contains('active')) return;
+  const cv = document.getElementById('asstHeartCanvas');
+  if (!cv) return;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const dt = _heartLast ? Math.min(0.05, (ts - _heartLast) / 1000) : 0.016;
+  _heartLast = ts;
+  const style = asstHeartStyle();
+  _heartPhase = (_heartPhase + dt * style.speed) % 1;
+
+  // 网格
+  ctx.strokeStyle = 'rgba(128,128,128,0.14)';
+  ctx.lineWidth = 1;
+  for (let gy = 0.25; gy < 1; gy += 0.25) {
+    ctx.beginPath(); ctx.moveTo(0, h * gy); ctx.lineTo(w, h * gy); ctx.stroke();
+  }
+  for (let gx = 1; gx < 8; gx++) {
+    const x = Math.round(w * gx / 8) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  }
+
+  // 心电波形
+  const mid = h * 0.56;
+  const amp = style.amp;
+  const cycles = style.cycles;
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.12, style.color + '55');
+  grad.addColorStop(0.85, style.color);
+  grad.addColorStop(1, style.color);
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = style.color;
+  ctx.shadowBlur = style.glow;
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += 2) {
+    const t = (x / w) * cycles - _heartPhase * cycles;
+    const y = mid - asstEcg(t) * amp;
+    if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // 光标点
+  const cx = w - 3;
+  const cy = mid - asstEcg(cycles - _heartPhase * cycles) * amp;
+  ctx.fillStyle = style.color;
+  ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
+  if (style.pulse) {
+    const r = 3 + ((ts / 400) % 1) * 7;
+    ctx.globalAlpha = 1 - ((ts / 400) % 1);
+    ctx.strokeStyle = style.color;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function asstRenderHeart() {
+  const card = $('asstHeartCard');
+  if (!card) return;
+  const badge = $('asstHeartBadge');
+  const status = $('asstMetaStatus');
+  const latency = $('asstMetaLatency');
+  const model = $('asstMetaModel');
+  const time = $('asstMetaTime');
+  const hint = $('asstHeartHint');
+  card.dataset.state = _asstState;
+  const map = {
+    off: ['未启用', '已关闭'],
+    unconfigured: ['未配置', '等待 API Key'],
+    idle: ['待检测', '已启用 · 尚未检测'],
+    testing: ['检测中', '正在连接服务…'],
+    ok: ['已连通', '连通正常'],
+    fail: ['连接异常', '连通失败']
+  };
+  const m = map[_asstState] || map.off;
+  if (badge) badge.textContent = m[0];
+  if (status) status.textContent = m[1];
+  if (model) model.textContent = _asstCfg.model || '—';
+  if (latency) latency.textContent = (_asstState === 'ok' && _asstLatency > 0) ? (_asstLatency + ' ms') : '—';
+  if (time) time.textContent = _asstLastTestAt ? new Date(_asstLastTestAt).toLocaleTimeString() : '—';
+  if (hint) {
+    if (_asstState === 'ok') hint.textContent = '连通正常：模组详情翻译优先使用智能助手，失败时自动回退内置翻译。';
+    else if (_asstState === 'fail') hint.textContent = '连接失败：' + (_asstError || '请检查 API Key、模型名与 Base URL') + '。翻译将使用内置保底方案。';
+    else if (_asstState === 'testing') hint.textContent = '正在向 ' + (_asstCfg.provider || '服务商') + ' 发送探测请求…';
+    else if (_asstState === 'unconfigured') hint.textContent = '已启用但还没填写 API Key，请先在下方填入并保存。';
+    else if (_asstState === 'idle') hint.textContent = '已启用，点击「测试连通性」验证 API 是否可用。';
+    else hint.textContent = '启用并连通后，模组详情翻译会优先使用智能助手，失败自动回退内置翻译。';
+  }
+}
+
+function asstFillForm() {
+  const sel = $('asstProvider');
+  if (sel) {
+    const ids = Object.keys(_asstLabels);
+    if (!ids.length) ids.push('deepseek', 'openai', 'qwen', 'moonshot', 'zhipu', 'siliconflow', 'custom');
+    sel.innerHTML = ids.map(id => '<option value="' + id + '">' + escHtml(_asstLabels[id] || id) + '</option>').join('');
+    sel.value = _asstCfg.provider || 'deepseek';
+    if (sel.value !== (_asstCfg.provider || 'deepseek')) sel.value = 'custom';
+  }
+  if ($('asstBaseUrl')) $('asstBaseUrl').value = _asstCfg.baseUrl || '';
+  if ($('asstModel')) $('asstModel').value = _asstCfg.model || '';
+  if ($('asstApiKey')) $('asstApiKey').value = _asstCfg.apiKey || '';
+  if ($('asstEnabled')) $('asstEnabled').checked = !!_asstCfg.enabled;
+}
+
+function asstApplyCfg(cfg) {
+  if (!cfg) return;
+  _asstCfg = cfg;
+  if (cfg.presets) _asstPresets = cfg.presets;
+  if (cfg.labels) _asstLabels = cfg.labels;
+  const lt = cfg.lastTest;
+  if (lt && typeof lt === 'object') {
+    _asstLatency = lt.latency || 0;
+    _asstError = lt.error || '';
+    _asstLastTestAt = lt.at || 0;
   } else {
-    botLog('err', '连接失败: ' + (r.error || '未知错误'))
+    _asstLatency = 0;
+    _asstError = '';
+    _asstLastTestAt = 0;
   }
 }
 
-async function botDisconnect() {
-  await window.wsl.botDisconnect()
-  _botConnected = false
-  window._botTcpConnected = false
-  window._botLoginComplete = false
-  $('botConnectBtn').style.display = ''
-  $('botDisconnectBtn').style.display = 'none'
-  window._botTcpConnected = false
-  window._botLoginComplete = false
-  $('botHudCard').style.display = 'none'
-  botLog('info', '机器人已断开')
-}
-
-async function botExec(action, params) {
-  const r = await window.wsl.botExec({ action, params: params || {} })
-  if (r.ok) botLog('ok', r.desc || action)
-  else botLog('err', r.error || action + ' 失败')
-}
-
-async function botMine() {
-  const block = prompt('输入要挖掘的方块名称（如 diamond_ore）:', 'dirt')
-  if (block) botExec('MINE', { blockType: block.toLowerCase().trim() })
-}
-
-async function botChat() {
-  const input = $('botInput')
-  const msg = input.value.trim()
-  if (!msg) return
-  input.value = ''
-  await window.wsl.botChat(msg)
-  botLog('info', '已发送: ' + msg)
-}
-
-// ── HUD & Status ──
-async function botRefreshStatus() {
-  if (!_botConnected) return
+async function asstLoadConfig() {
   try {
-    const s = await window.wsl.botStatus()
-    if (!s.connected) return
-    if (s.health != null) {
-      $('botHudHealth').textContent = s.health
-    }
-    if (s.food != null) {
-      $('botHudFood').textContent = s.food
-    }
-    if (s.position) {
-      $('botHudPos').textContent = s.position.x + ',' + s.position.y + ',' + s.position.z
-    }
-    $('botHudHand').textContent = s.heldItem || '空手'
-    $('botHudTarget').textContent = s.target || '无目标'
-  } catch {}
-}
-
-// ── Listeners ──
-if (window.wsl.onBotDebug) {
-  window.wsl.onBotDebug(msg => {
-    console.log('[BOT-DEBUG] ' + msg)
-    botLog('debug', msg)
-  })
-}
-
-if (window.wsl.onBotStatus) {
-  window.wsl.onBotStatus(msg => {
-    if (msg === 'connected') return
-    if (msg.startsWith('[TCP]')) {
-      window._botTcpConnected = true
-      window._botLoginComplete = false
-    } else if (msg === '已连接') {
-      window._botTcpConnected = true
-      window._botLoginComplete = true
-    } else if (msg.startsWith('[MC]')) {
-      window._botLoginComplete = true
-    } else if (msg.startsWith('[断开]') || msg.startsWith('[错误]')) {
-      window._botTcpConnected = false
-      window._botLoginComplete = false
-    }
-    botLog('info', msg)
-  })
-}
-
-if (window.wsl.onBotProgress) {
-  window.wsl.onBotProgress(data => {
-    if (!data) return
-    const wrap = $('botProgressWrap')
-    if (data.total > 0) {
-      wrap.style.display = ''
-      $('botProgressLabel').textContent = data.desc || '进度'
-      $('botProgressCount').textContent = data.current + '/' + data.total
-      const pct = Math.min(100, Math.round((data.current / data.total) * 100))
-      $('botProgressBar').style.width = pct + '%'
-    } else {
-      wrap.style.display = 'none'
-    }
-  })
-}
-
-if (window.wsl.onBotChatStream) {
-  window.wsl.onBotChatStream(chunk => {
-    appendChatStream(chunk)
-  })
-}
-
-// Refresh HUD every 2 seconds when connected
-setInterval(() => {
-  if (_botConnected) botRefreshStatus()
-}, 2000)
-
-// ── API Config (integrated in bot page) ──
-let _apiConfig = null
-let _apiPresets = {}
-let _apiLabels = {}
-
-async function loadApiConfig() {
-  try {
-    _apiConfig = await window.wsl.botApiGet()
-    const pData = await window.wsl.botApiPresets()
-    _apiPresets = pData.presets || {}
-    _apiLabels = pData.labels || {}
-    renderApiProviders()
-  } catch (e) { console.error('loadApiConfig error:', e) }
-}
-
-function renderApiProviders() {
-  const el = $('apiProviderList')
-  if (!_apiConfig || !_apiConfig.providers) return
-  el.innerHTML = _apiConfig.providers.map((p, i) => renderApiProvider(p, i)).join('')
-}
-
-function renderApiProvider(p, i) {
-  const active = _apiConfig.selectedProviderId === p.id
-  const typeOptions = Object.keys(_apiLabels).length > 0
-    ? Object.entries(_apiLabels).map(([k, v]) => `<option value="${k}" ${p.type === k ? 'selected' : ''}>${v}</option>`).join('')
-    : `<option value="${p.type}">${p.type}</option>`
-  return `<div class="api-provider ${p.enabled ? 'enabled' : ''}" style="border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:8px 10px;margin-bottom:6px;display:flex;flex-direction:column;gap:4px">
-<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-  <input type="checkbox" ${p.enabled ? 'checked' : ''} onchange="apiToggleProvider(${i})" title="启用" style="accent-color:var(--accent)">
-  <select onchange="apiChangeType(${i}, this.value)" style="font-size:11px;padding:2px 4px;border-radius:4px;border:1px solid var(--glass-border);background:var(--bg-alt);color:var(--text)">${typeOptions}</select>
-  <input class="input glass" value="${escHtml(p.name)}" placeholder="名称" onchange="apiUpdate(${i},'name',this.value)" style="flex:1;min-width:60px;font-size:11px;padding:2px 6px">
-  <input type="radio" name="apiSelected" ${active ? 'checked' : ''} onchange="apiSelect(${i})" title="设为当前" style="accent-color:var(--accent)">
-  <button class="btn btn-icon" onclick="apiDelProvider(${i})" title="删除" style="width:22px;height:22px"><svg width="10" height="10"><use href="#icon-close"/></svg></button>
-</div>
-<div style="display:flex;gap:4px;flex-wrap:wrap">
-  <input class="input glass" value="${escHtml(p.baseUrl)}" placeholder="Base URL" onchange="apiUpdate(${i},'baseUrl',this.value)" style="flex:2;min-width:100px;font-size:11px;padding:2px 6px">
-  <input class="input glass" value="${escHtml(p.model)}" placeholder="模型" onchange="apiUpdate(${i},'model',this.value)" style="flex:1;min-width:60px;font-size:11px;padding:2px 6px">
-</div>
-<div style="display:flex;gap:4px">
-  <input class="input glass" type="password" value="${escHtml(p.apiKey)}" placeholder="API Key" onchange="apiUpdate(${i},'apiKey',this.value)" style="flex:1;font-size:11px;padding:2px 6px">
-</div>
-</div>`
-}
-
-function apiToggleProvider(i) {
-  _apiConfig.providers[i].enabled = !_apiConfig.providers[i].enabled
-  renderApiProviders()
-}
-
-function apiChangeType(i, type) {
-  const p = _apiConfig.providers[i]
-  p.type = type
-  const preset = _apiPresets[type]
-  if (preset) {
-    p.baseUrl = preset.baseUrl
-    p.model = preset.model
-  }
-  renderApiProviders()
-}
-
-function apiUpdate(i, key, val) {
-  _apiConfig.providers[i][key] = val
-}
-
-function apiSelect(i) {
-  _apiConfig.selectedProviderId = _apiConfig.providers[i].id
-  renderApiProviders()
-}
-
-function apiAddProvider() {
-  const id = 'custom-' + Date.now()
-  _apiConfig.providers.push({ id, name: '新节点', type: 'openai', baseUrl: _apiPresets.openai?.baseUrl || 'https://api.openai.com/v1', apiKey: '', model: _apiPresets.openai?.model || 'gpt-4o', enabled: false })
-  renderApiProviders()
-}
-
-function apiDelProvider(i) {
-  _apiConfig.providers.splice(i, 1)
-  renderApiProviders()
-}
-
-async function apiSaveConfig() {
-  try {
-    await window.wsl.botApiSave(_apiConfig)
-    toast('配置已保存')
-  } catch (e) { toast('保存失败: ' + e.message) }
-}
-
-async function apiTestActive() {
-  const btn = $('apiTestBtn')
-  const result = $('apiTestResult')
-  btn.disabled = true
-  btn.textContent = '测试中...'
-  result.textContent = ''
-  const provider = _apiConfig.providers.find(p => p.id === _apiConfig.selectedProviderId)
-  if (!provider) { result.textContent = '无选中节点'; btn.disabled = false; btn.textContent = '测试连通性'; return }
-  try {
-    const res = await window.wsl.botApiTest(provider)
-    result.textContent = res.ok ? '✓ AI 模型连通成功' : '✗ AI 模型连通失败: ' + res.error
-    result.style.color = res.ok ? 'var(--success)' : 'var(--danger)'
-  } catch (e) { result.textContent = '✗ ' + e.message; result.style.color = 'var(--danger)' }
-  btn.disabled = false
-  btn.textContent = '测试连通性'
-}
-
-// ── Personality ──
-async function setPersonality(name) {
-  const r = await window.wsl.botPersonalitySet(name)
-  if (r && r.ok) {
-    document.querySelectorAll('[id^=persona-]').forEach(b => b.className = 'btn btn-sm')
-    const btn = $('persona-' + name)
-    if (btn) btn.className = 'btn btn-sm btn-primary'
-    botLog('ok', '性格已切换: ' + name)
-  } else {
-    botLog('err', '性格切换失败: ' + ((r && r.error) || ''))
+    const cfg = await window.wsl.assistantConfigGet();
+    if (!cfg) return;
+    asstApplyCfg(cfg);
+    asstFillForm();
+    _asstState = asstComputeState();
+    asstRenderHeart();
+  } catch (e) {
+    console.error('assistant config load failed', e);
   }
 }
 
-// Restore personality button state on load
-;(async () => {
+async function asstOnPageShow() {
+  await asstLoadConfig();
+  if (_asstCfg.enabled && _asstCfg.hasKey && !_asstCfg.lastTest && !_asstBusy) {
+    asstTest(true);
+  }
+}
+
+function asstCollectForm() {
+  return {
+    enabled: !!(document.getElementById('asstEnabled') && $('asstEnabled').checked),
+    provider: ($('asstProvider') && $('asstProvider').value) || 'deepseek',
+    baseUrl: ($('asstBaseUrl') && $('asstBaseUrl').value || '').trim(),
+    model: ($('asstModel') && $('asstModel').value || '').trim(),
+    apiKey: ($('asstApiKey') && $('asstApiKey').value || '').trim()
+  };
+}
+
+async function asstSave(silent) {
+  const payload = asstCollectForm();
   try {
-    const state = await window.wsl.botLoadState()
-    if (state && state.personality) {
-      const btn = $('persona-' + state.personality)
-      if (btn) {
-        document.querySelectorAll('[id^=persona-]').forEach(b => b.className = 'btn btn-sm')
-        btn.className = 'btn btn-sm btn-primary'
+    const cfg = await window.wsl.assistantConfigSave(payload);
+    asstApplyCfg(cfg);
+    _asstState = asstComputeState();
+    asstRenderHeart();
+    if (!silent) {
+      const msg = $('asstSaveMsg');
+      if (msg) {
+        msg.textContent = cfg.enabled && !cfg.hasKey ? '已保存 · 还缺 API Key' : '✓ 已保存';
+        msg.style.color = cfg.enabled && !cfg.hasKey ? 'var(--danger)' : 'var(--success)';
+        setTimeout(() => { if (msg.textContent.indexOf('已保存') >= 0) msg.textContent = ''; }, 2800);
       }
+      toast(cfg.enabled && !cfg.hasKey ? '已保存，但尚未填写 API Key' : '智能助手配置已保存');
     }
-  } catch {}
-})();
-
-// ── AI Chat ──
-let _chatStreaming = false
-
-function scrollChat() {
-  const el = $('aiChatMessages')
-  el.scrollTop = el.scrollHeight
-}
-
-function addChatMessage(role, content) {
-  const el = $('aiChatMessages')
-  const empty = el.querySelector('.empty-text')
-  if (empty) empty.remove()
-
-  const msgDiv = document.createElement('div')
-  msgDiv.className = 'chat-msg ' + role
-  msgDiv.dataset.role = role
-  const avatar = role === 'user' ? 'U' : 'AI'
-  msgDiv.innerHTML = `<div class="avatar">${avatar}</div><div class="content">${escHtml(content)}</div>`
-  el.appendChild(msgDiv)
-  scrollChat()
-  return msgDiv
-}
-
-function showChatLoading() {
-  const el = $('aiChatMessages')
-  const msgDiv = document.createElement('div')
-  msgDiv.className = 'chat-msg assistant loading'
-  msgDiv.id = 'aiChatLoading'
-  msgDiv.innerHTML = `<div class="avatar">AI</div><div class="content"><span class="loading-dots"></span></div>`
-  el.appendChild(msgDiv)
-  scrollChat()
-}
-
-function removeChatLoading() {
-  const el = document.getElementById('aiChatLoading')
-  if (el) el.remove()
-}
-
-function appendChatStream(chunk) {
-  let msgDiv = $('aiChatMessages').querySelector('.chat-msg.assistant:last-child')
-  if (!msgDiv || msgDiv.dataset.role !== 'assistant' || msgDiv.classList.contains('loading')) {
-    removeChatLoading()
-    msgDiv = addChatMessage('assistant', '')
+    return true;
+  } catch (e) {
+    toast('保存失败: ' + ((e && e.message) || '未知错误'), 'error');
+    return false;
   }
-  const contentDiv = msgDiv.querySelector('.content')
-  if (contentDiv) contentDiv.textContent += chunk
-  scrollChat()
 }
 
-async function aiChatSend() {
-  const input = $('botInput')
-  const text = input.value.trim()
-  if (!text || _chatStreaming) return
+function asstProviderChange(val) {
+  const p = _asstPresets[val];
+  if (p) {
+    if (p.baseUrl) $('asstBaseUrl').value = p.baseUrl;
+    if (p.model) $('asstModel').value = p.model;
+  }
+  const msg = $('asstSaveMsg');
+  if (msg) { msg.textContent = '已切换服务商，请保存并测试'; msg.style.color = 'var(--text3)'; }
+}
 
-  input.value = ''
-  addChatMessage('user', text)
-  showChatLoading()
-  _chatStreaming = true
-  $('botChatSendBtn').disabled = true
-
-  try {
-    const result = await window.wsl.botApiChat(text)
-    removeChatLoading()
-    _chatStreaming = false
-    $('botChatSendBtn').disabled = false
-
-    if (result.error) {
-      addChatMessage('assistant', '⚠ ' + result.error)
+async function asstToggleEnabled(checked) {
+  const ok = await asstSave(true);
+  if (!ok) {
+    const cb = $('asstEnabled');
+    if (cb) cb.checked = !checked;
+    return;
+  }
+  if (checked && !_asstCfg.hasKey) {
+    toast('已启用，请先填写 API Key 并保存');
+  } else if (checked && _asstCfg.hasKey) {
+    const lt = _asstCfg.lastTest;
+    if (lt && lt.ok) {
+      _asstState = 'ok';
+      asstRenderHeart();
     } else {
-      if (!result.text) {
-        const existing = $('aiChatMessages').querySelector('.chat-msg.assistant:last-child')
-        if (!existing || existing.dataset.role !== 'assistant') {
-          addChatMessage('assistant', '(空响应)')
-        }
+      asstTest(true);
+    }
+  }
+}
+
+async function asstTest(silent) {
+  if (_asstBusy) return;
+  const saved = await asstSave(true);
+  if (!saved) return;
+  if (!_asstCfg.enabled) {
+    if (!silent) toast('请先启用智能助手');
+    return;
+  }
+  if (!_asstCfg.hasKey) {
+    if (!silent) toast('请先填写并保存 API Key');
+    return;
+  }
+  _asstBusy = true;
+  _asstState = 'testing';
+  asstRenderHeart();
+  const btn = $('asstTestBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '检测中...'; }
+  try {
+    const r = await window.wsl.assistantTest();
+    _asstLatency = (r && r.latency) || 0;
+    _asstError = (r && r.error) || '';
+    _asstLastTestAt = (r && r.at) || Date.now();
+    _asstCfg.lastTest = r || null;
+    _asstState = (r && r.ok) ? 'ok' : 'fail';
+    if (r && r.ok && !silent) toast('智能助手连通正常 · ' + _asstLatency + ' ms', 'success');
+    if (r && !r.ok && !silent) toast('连通失败: ' + _asstError, 'error');
+  } catch (e) {
+    _asstError = (e && e.message) || '请求失败';
+    _asstLastTestAt = Date.now();
+    _asstState = 'fail';
+    if (!silent) toast('连通失败: ' + _asstError, 'error');
+  } finally {
+    _asstBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = '测试连通性'; }
+    asstRenderHeart();
+  }
+}
+
+// ── 对话 ──
+function asstScrollChat() {
+  const box = $('asstMessages');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function asstAddMsg(role, content, resources) {
+  const box = $('asstMessages');
+  if (!box) return null;
+  const empty = box.querySelector('.asst-empty');
+  if (empty) empty.remove();
+  const div = document.createElement('div');
+  div.className = 'chat-msg ' + (role === 'user' ? 'user' : 'assistant');
+  div.dataset.role = role;
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = role === 'user' ? 'U' : 'AI';
+  const contentDiv = document.createElement('div');
+  contentDiv.className = 'content';
+  contentDiv.textContent = content || '';
+  div.appendChild(avatar);
+  div.appendChild(contentDiv);
+  if (resources && resources.length) {
+    const wrap = document.createElement('div');
+    wrap.className = 'asst-msg-res';
+    resources.forEach(it => {
+      const btn = document.createElement('button');
+      btn.className = 'asst-msg-res-item';
+      btn.textContent = (it.title || it.id || '资源') + (it.downloads ? ' · ⬇ ' + asstFmtNum(it.downloads) : '');
+      btn.onclick = () => asstOpenResource(it);
+      wrap.appendChild(btn);
+    });
+    contentDiv.appendChild(wrap);
+  }
+  box.appendChild(div);
+  asstScrollChat();
+  return div;
+}
+
+function asstShowLoading() {
+  const box = $('asstMessages');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.className = 'chat-msg assistant loading';
+  div.id = 'asstLoading';
+  div.innerHTML = '<div class="avatar">AI</div><div class="content"><span class="loading-dots"></span></div>';
+  box.appendChild(div);
+  asstScrollChat();
+}
+
+function asstRemoveLoading() {
+  const el = document.getElementById('asstLoading');
+  if (el) el.remove();
+}
+
+function asstFmtNum(n) {
+  n = Number(n) || 0;
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+  return String(n);
+}
+
+function asstOpenResource(it) {
+  if (!it) return;
+  if (it.source === 'modrinth' && it.id && typeof showResourceDetail === 'function') {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    showResourceDetail(it.id, 'modrinth');
+    return;
+  }
+  if (it.url) window.wsl.openUrl(it.url);
+}
+
+async function asstSend(textOverride) {
+  const input = $('asstInput');
+  const text = (typeof textOverride === 'string' ? textOverride : (input && input.value) || '').trim();
+  if (!text) return;
+  if (_asstBusy) return;
+  if (!_asstCfg.enabled) { toast('请先启用智能助手并配置 API Key'); return; }
+  if (!_asstCfg.hasKey) { toast('请先填写并保存 API Key'); return; }
+  if (typeof textOverride !== 'string' && input) input.value = '';
+  asstAddMsg('user', text);
+  asstShowLoading();
+  _asstBusy = true;
+  if ($('asstSendBtn')) $('asstSendBtn').disabled = true;
+  try {
+    const r = await window.wsl.assistantChat(text);
+    asstRemoveLoading();
+    if (r && r.ok) {
+      asstAddMsg('assistant', r.text || '(空响应)', r.resources || []);
+      if (r.usedLog) toast('已自动附带最新崩溃日志供分析');
+      if (_asstState !== 'ok') {
+        _asstState = 'ok';
+        _asstError = '';
+        _asstLastTestAt = Date.now();
+        asstRenderHeart();
+      }
+    } else {
+      const err = (r && r.error) || '请求失败';
+      asstAddMsg('assistant', '⚠ ' + err);
+      if (/401|403|Key|未启用|未配置/.test(err)) {
+        _asstState = 'fail';
+        _asstError = err;
+        asstRenderHeart();
       }
     }
   } catch (e) {
-    removeChatLoading()
-    _chatStreaming = false
-    $('botChatSendBtn').disabled = false
-    addChatMessage('assistant', '⚠ 请求失败: ' + e.message)
+    asstRemoveLoading();
+    asstAddMsg('assistant', '⚠ 请求失败: ' + ((e && e.message) || '未知错误'));
+  } finally {
+    _asstBusy = false;
+    if ($('asstSendBtn')) $('asstSendBtn').disabled = false;
   }
 }
 
-function aiChatClear() {
-  const el = $('aiChatMessages')
-  el.innerHTML = '<div class="empty-text" style="padding:40px 0;text-align:center;color:var(--text3)">发送消息开始 AI 对话</div>'
-  window.wsl.botChatClear()
+async function asstAnalyzeLatest() {
+  if (_asstBusy) return;
+  if (!_asstCfg.enabled) { toast('请先启用智能助手并配置 API Key'); return; }
+  if (!_asstCfg.hasKey) { toast('请先填写并保存 API Key'); return; }
+  asstAddMsg('user', '请分析最近一次游戏崩溃/报错日志');
+  asstShowLoading();
+  _asstBusy = true;
+  if ($('asstSendBtn')) $('asstSendBtn').disabled = true;
+  try {
+    const r = await window.wsl.assistantCrashAnalyze();
+    asstRemoveLoading();
+    if (r && r.ok) {
+      asstAddMsg('assistant', r.text || '(空响应)');
+      if (r.logName) toast('已分析日志: ' + r.logName);
+      if (_asstState !== 'ok') { _asstState = 'ok'; _asstError = ''; _asstLastTestAt = Date.now(); asstRenderHeart(); }
+    } else {
+      asstAddMsg('assistant', '⚠ ' + ((r && r.error) || '分析失败'));
+    }
+  } catch (e) {
+    asstRemoveLoading();
+    asstAddMsg('assistant', '⚠ 分析失败: ' + ((e && e.message) || '未知错误'));
+  } finally {
+    _asstBusy = false;
+    if ($('asstSendBtn')) $('asstSendBtn').disabled = false;
+  }
 }
+
+function asstQuick(kind) {
+  if (!_asstCfg.enabled || !_asstCfg.hasKey) { toast('请先启用智能助手并配置 API Key'); return; }
+  if (kind === 'crash') { asstAnalyzeLatest(); return; }
+  const prompts = {
+    mods: '帮我找一些 1.20.1 优化 模组',
+    shader: '帮我找一些光影',
+    pack: '帮我找一些整合包',
+    help: '请介绍一下万双启动器的安卓版怎么用：如何下载版本、导入整合包、管理模组和检查更新。'
+  };
+  asstSend(prompts[kind] || kind);
+}
+
+async function asstClearChat() {
+  try { await window.wsl.assistantChatClear(); } catch (e) {}
+  const box = $('asstMessages');
+  if (box) box.innerHTML = '<div class="asst-empty">对话已清空，可以继续向智能助手提问。</div>';
+}
+
+// ── 资源查找 ──
+function asstEscAttr(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function asstResCard(it, i) {
+  const typeLabel = { mod: '模组', modpack: '整合包', shader: '光影', resourcepack: '资源包', datapack: '数据包', plugin: '插件' }[it.type] || it.type || '资源';
+  const icon = it.icon_url
+    ? '<img src="' + asstEscAttr(it.icon_url) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+    : '<div class="asst-res-icon"><svg width="18" height="18"><use href="#icon-resource"/></svg></div>';
+  return '<div class="asst-res-item">' +
+    icon +
+    '<div class="asst-res-info">' +
+      '<div class="asst-res-title"><b>' + escHtml(it.title || '') + '</b><span class="asst-res-type">' + escHtml(typeLabel) + '</span></div>' +
+      '<div class="asst-res-desc">' + escHtml(it.description || '') + '</div>' +
+      '<div class="asst-res-meta">' + escHtml(it.author || '') + (it.downloads ? ' · ⬇ ' + asstFmtNum(it.downloads) : '') + '</div>' +
+    '</div>' +
+    '<div class="asst-res-actions">' +
+      '<button class="btn btn-sm btn-primary" onclick="asstOpenResourceByIndex(' + i + ')">查看详情</button>' +
+      '<button class="btn btn-sm" onclick="asstOpenResourceByIndex(' + i + ', true)">浏览器</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function asstOpenResourceByIndex(i, external) {
+  const it = _asstResData[i];
+  if (!it) return;
+  if (external) {
+    if (it.url) window.wsl.openUrl(it.url);
+    return;
+  }
+  asstOpenResource(it);
+}
+
+async function asstSearchRes() {
+  const input = $('asstResQuery');
+  const q = ((input && input.value) || '').trim();
+  if (!q) { toast('请输入要查找的资源关键词'); return; }
+  const type = ($('asstResType') && $('asstResType').value) || 'all';
+  const btn = $('asstResBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '查找中...'; }
+  try {
+    const r = await window.wsl.assistantSearch({ query: q, type: type });
+    const box = $('asstResResults');
+    if (!box) return;
+    if (!r || !r.ok) {
+      box.innerHTML = '<div class="asst-empty" style="padding:10px 0;color:var(--danger)">' + escHtml((r && r.error) || '查找失败') + '</div>';
+      return;
+    }
+    _asstResData = r.results || [];
+    if (!_asstResData.length) {
+      box.innerHTML = '<div class="asst-empty" style="padding:10px 0">没有找到相关资源，试试更简短的关键词（如 sodium、光影、整合包）。</div>';
+      return;
+    }
+    box.innerHTML = _asstResData.map((it, i) => asstResCard(it, i)).join('');
+  } catch (e) {
+    const box = $('asstResResults');
+    if (box) box.innerHTML = '<div class="asst-empty" style="padding:10px 0;color:var(--danger)">查找失败: ' + escHtml((e && e.message) || '未知错误') + '</div>';
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="12" height="12"><use href="#icon-search"/></svg> 查找';
+    }
+  }
+}
+
+// 启动心跳动画（仅在智能助手页面可见时绘制）
+requestAnimationFrame(asstHeartLoop);
+setTimeout(() => { asstRenderHeart(); }, 0);
 
 // ── Skin Library ──
 let skinList = [];

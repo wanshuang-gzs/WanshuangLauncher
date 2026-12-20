@@ -20,7 +20,7 @@ import java.io.File;
 public final class Core {
 
     /** 兜底版本号；实际版本以 APK 清单 versionName 为准（attach 时读取，避免与构建版本不一致） */
-    public static String VERSION_NAME = "v1.3.5-android.5";
+    public static String VERSION_NAME = "v1.3.5-android.6";
 
     static Context ctx;
     static SharedPreferences prefs;
@@ -299,13 +299,24 @@ public final class Core {
     }
 
     public static void openExternal(String url) {
-        if (url == null || url.isEmpty()) return;
+        if (url == null) return;
+        String u = url.trim();
+        if (u.isEmpty()) return;
+        if (!u.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) u = "https://" + u;
         try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (ctx == null) {
+                log("打开外部链接失败（上下文未初始化）: " + u);
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            if (u.startsWith("http://") || u.startsWith("https://")) {
+                i.addCategory(Intent.CATEGORY_BROWSABLE);
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
         } catch (Throwable t) {
-            toast("无法打开链接: " + url);
+            log("打开外部链接失败: " + u + " " + t);
+            toast("无法打开链接，请手动访问: " + u);
         }
     }
 

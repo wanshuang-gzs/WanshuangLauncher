@@ -237,7 +237,16 @@ public final class Api {
             }
             case "mc:cfVersions": return NetFeatures.cfVersions(argStr(a, 0), argStr(a, 1)).toString();
             case "mc:translateText": {
-                String t = NetFeatures.translate(a.optString(0, ""), a.optString(1, "zh-CN"));
+                String src = a.optString(0, "");
+                String lang = a.optString(1, "zh-CN");
+                String t = null;
+                // 启用智能助手且已配置 API Key 时优先使用智能助手，失败/未启用回退内置翻译保底
+                try {
+                    if (Assistant.canTranslate()) t = Assistant.translate(src, lang);
+                } catch (Throwable ignored) {}
+                if (t == null || t.trim().isEmpty()) {
+                    t = NetFeatures.translate(src, lang);
+                }
                 return t == null ? "null" : quote(t);
             }
 
@@ -360,56 +369,22 @@ public final class Api {
             case "im:chat:read":
             case "im:chat:unread": return "null";
 
-            // ── AI 队友：安卓未内置 Node.js/mineflayer 核心，保留界面并返回安全状态 ──
-            case "bot:api:get": {
-                JSONObject o = new JSONObject();
-                o.put("providers", new JSONArray());
-                o.put("selectedProviderId", "");
-                return o.toString();
+            // ── 智能助手（替换原 AI 队友）：用户自填 API Key，OpenAI 兼容接口 ──
+            case "assistant:config:get": return Assistant.configJson().toString();
+            case "assistant:config:save": return Assistant.saveConfig(a.optJSONObject(0)).toString();
+            case "assistant:status": return Assistant.status().toString();
+            case "assistant:test": return Assistant.test().toString();
+            case "assistant:chat": return Assistant.chat(argStr(a, 0)).toString();
+            case "assistant:chat:clear":
+                Assistant.clearHistory();
+                return "{}";
+            case "assistant:search": {
+                JSONObject o = a.optJSONObject(0);
+                return Assistant.search(
+                        o == null ? "" : o.optString("query", ""),
+                        o == null ? "all" : o.optString("type", "all")).toString();
             }
-            case "bot:api:presets": {
-                JSONObject o = new JSONObject();
-                o.put("presets", new JSONObject());
-                o.put("labels", new JSONObject());
-                return o.toString();
-            }
-            case "bot:api:save":
-            case "bot:api:test":
-            case "bot:connect":
-            case "bot:exec":
-            case "bot:summon": {
-                JSONObject o = new JSONObject();
-                o.put("ok", false);
-                o.put("error", "安卓版暂未内置 AI 队友核心（需要 Node.js mineflayer），此功能请在 PC 版使用");
-                return o.toString();
-            }
-            case "bot:api:chat": {
-                JSONObject o = new JSONObject();
-                o.put("error", "安卓版暂未内置 AI 对话核心，此功能请在 PC 版使用");
-                return o.toString();
-            }
-            case "bot:status": {
-                JSONObject o = new JSONObject();
-                o.put("connected", false);
-                return o.toString();
-            }
-            case "bot:state:load": {
-                JSONObject o = new JSONObject();
-                o.put("personality", "");
-                return o.toString();
-            }
-            case "bot:config:get":
-            case "bot:personality:get":
-            case "bot:chat:history":
-            case "bot:state:save":
-            case "bot:disconnect":
-            case "bot:config:set":
-            case "bot:config:reset":
-            case "bot:mode:set":
-            case "bot:chat":
-            case "bot:chat:clear":
-            case "bot:personality:set":
-            case "bot:dismiss": return "{}";
+            case "assistant:crashAnalyze": return Assistant.analyzeLatest().toString();
 
             default:
                 return "null";

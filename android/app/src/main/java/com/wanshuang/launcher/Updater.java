@@ -44,6 +44,8 @@ public final class Updater {
                     res.put("hasUpdate", false);
                     res.put("channel", "android");
                     res.put("assets", new JSONArray());
+                    res.put("releaseUrl", "https://github.com/" + repo + "/releases");
+                    res.put("url", "https://github.com/" + repo + "/releases");
                     res.put("note", "仓库里还没有安卓版本发布");
                     return res;
                 }
@@ -67,6 +69,10 @@ public final class Updater {
                     }
                 }
 
+                String releaseUrl = best.optString("html_url", "");
+                if (releaseUrl == null || releaseUrl.isEmpty()) {
+                    releaseUrl = "https://github.com/" + repo + "/releases/tag/" + best.optString("tag_name", latest);
+                }
                 boolean newer = isNewerVersion(latest, current);
                 res.put("success", true);
                 res.put("current", current);
@@ -75,7 +81,8 @@ public final class Updater {
                 res.put("hasUpdate", newer && apkUrl != null);
                 res.put("name", best.optString("name", latest));
                 res.put("notes", best.optString("body", ""));
-                res.put("url", apkUrl != null ? apkUrl : best.optString("html_url"));
+                res.put("url", apkUrl != null ? apkUrl : releaseUrl);
+                res.put("releaseUrl", releaseUrl);
                 res.put("published", best.optString("published_at", ""));
                 JSONArray out = new JSONArray();
                 if (apkUrl != null) {
@@ -105,9 +112,11 @@ public final class Updater {
                 res.put("hasUpdate", newer);
                 res.put("name", tag);
                 res.put("notes", "");
-                res.put("url", isAndroid
+                String fallbackUrl = isAndroid
                         ? "https://github.com/" + repo + "/releases/tag/" + tag
-                        : "https://github.com/" + repo + "/releases");
+                        : "https://github.com/" + repo + "/releases";
+                res.put("url", fallbackUrl);
+                res.put("releaseUrl", fallbackUrl);
                 res.put("published", "");
                 res.put("assets", new JSONArray());
                 res.put("note", isAndroid

@@ -69,7 +69,7 @@
 <button class="nav-btn" data-page="multiplayer" onclick="switchPage('multiplayer')"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="nav-label" data-i18n="multiplayer">联机</span></button>
 
 </nav>
-<div class="sidebar-bottom" id="sidebarVersion">v1.2.7</div>
+<div class="sidebar-bottom" id="sidebarVersion">v1.3.5-android.6</div>
 </aside>
 
 <div id="content">
@@ -373,7 +373,7 @@
 <div class="card glass">
 <div class="card-header"><span data-i18n="about">关于</span></div>
 <div class="card-body">
-<p class="about-text">Wanshuang Launcher <span id="appVersionText">v1.2.7</span></p>
+<p class="about-text">Wanshuang Launcher <span id="appVersionText">v1.3.5-android.6</span></p>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
 <button class="btn" onclick="checkForUpdates(true)"><svg width="12" height="12"><use href="#icon-refresh"/></svg> <span data-i18n="checkUpdate">检查更新</span></button>
 <button class="btn" onclick="openChannelModal()"><svg width="12" height="12"><use href="#icon-user"/></svg> <span data-i18n="joinChannel">加入频道</span></button>
@@ -550,114 +550,93 @@
 </div>
 </div>
 
-<!-- AI BOT -->
+<!-- 智能助手（原 AI队友 已替换） -->
 <div class="page" id="page-bot">
 <div class="page-inner">
 
-<div class="section-head"><h2 data-i18n="aiBot">AI队友</h2></div>
+<div class="section-head"><h2 data-i18n="aiBot">智能助手</h2><span class="asst-head-sub">自填 API Key · 翻译优先 · 崩溃分析 · 资源查找</span></div>
 
-<div class="card glass">
-<div class="card-header"><svg width="14" height="14"><use href="#icon-settings"/></svg> <span data-i18n="botConnect">连接设置</span></div>
-<div class="card-body">
-<div class="field-row" style="gap:8px;flex-wrap:wrap">
-  <input class="input glass" id="botHost" value="localhost" placeholder="服务器地址" style="flex:2">
-  <input class="input glass" id="botPort" value="25565" placeholder="端口" style="flex:0 0 80px">
-</div>
-<div class="field-row" style="gap:8px;flex-wrap:wrap">
-  <input class="input glass" id="botName" value="AI_Teammate" placeholder="机器人名字" style="flex:1">
-  <select class="combo" id="botAuth" style="width:auto">
-    <option value="offline">离线模式</option>
-    <option value="microsoft">微软正版</option>
-  </select>
-</div>
-<div class="field-row" style="gap:8px">
-  <button class="btn btn-sm btn-primary" onclick="botConnect()" id="botConnectBtn"><svg width="12" height="12"><use href="#icon-play"/></svg> <span data-i18n="botBtnConnect">连接</span></button>
-  <button class="btn btn-sm" onclick="botDisconnect()" id="botDisconnectBtn" style="display:none"><svg width="12" height="12"><use href="#icon-close"/></svg> <span data-i18n="botBtnDisconnect">断开</span></button>
-  <span id="botStatusLabel" style="font-size:12px;color:var(--text3);padding:6px 12px">未连接</span>
-</div>
-</div>
-</div>
-
-<div class="card glass" id="botHudCard" style="display:none">
-<div class="card-header">
-  <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-  <span>状态</span>
-  <span id="botModeLabel" style="margin-left:auto;font-size:12px;color:var(--text3)">空闲</span>
-</div>
-<div class="card-body" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
-  <div style="display:flex;gap:4px;align-items:center"><span style="color:var(--danger)">❤</span><span id="botHudHealth">20</span><span style="color:var(--text3);font-size:11px">/20</span></div>
-  <div style="display:flex;gap:4px;align-items:center"><span style="color:var(--warning)">🍖</span><span id="botHudFood">20</span><span style="color:var(--text3);font-size:11px">/20</span></div>
-  <div style="display:flex;gap:4px;align-items:center;color:var(--text3);font-size:12px"><span>📍</span><span id="botHudPos">0,0,0</span></div>
-  <div style="display:flex;gap:4px;align-items:center;color:var(--text3);font-size:12px"><span>🔧</span><span id="botHudHand">空手</span></div>
-  <div style="display:flex;gap:4px;align-items:center;color:var(--text3);font-size:12px"><span>🎯</span><span id="botHudTarget">无目标</span></div>
-</div>
-<div class="card-body" id="botProgressWrap" style="display:none;padding-top:0">
-  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3);margin-bottom:2px">
-    <span id="botProgressLabel">进度</span>
-    <span id="botProgressCount">0/0</span>
+<div class="card glass asst-heart-card" id="asstHeartCard" data-state="off">
+  <div class="asst-heart-main">
+    <div class="asst-heart-top">
+      <span class="asst-pulse-dot"></span>
+      <span class="asst-heart-title">连通性心跳</span>
+      <span class="asst-heart-badge" id="asstHeartBadge">未启用</span>
+      <span class="asst-heart-model" id="asstMetaModel">—</span>
+    </div>
+    <canvas id="asstHeartCanvas"></canvas>
+    <div class="asst-heart-meta">
+      <span>状态 <b id="asstMetaStatus">未配置</b></span>
+      <span>延迟 <b id="asstMetaLatency">—</b></span>
+      <span>上次检测 <b id="asstMetaTime">—</b></span>
+    </div>
   </div>
-  <div style="height:6px;background:var(--bg-alt);border-radius:3px;overflow:hidden">
-    <div id="botProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--primary),var(--accent));border-radius:3px;transition:width .3s"></div>
+  <div class="asst-heart-side">
+    <label class="asst-switch"><input type="checkbox" id="asstEnabled" onchange="asstToggleEnabled(this.checked)"><span class="asst-switch-track"></span><span class="asst-switch-label">启用智能助手</span></label>
+    <button class="btn btn-sm btn-primary" id="asstTestBtn" onclick="asstTest()">测试连通性</button>
+    <div class="asst-heart-hint" id="asstHeartHint">启用并连通后，模组详情翻译会优先使用智能助手，失败自动回退内置翻译。</div>
   </div>
 </div>
-</div>
-
-
-
-<div class="card glass" id="botPersonalityCard">
-<div class="card-header"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM4 22v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg> <span>性格设定</span></div>
-<div class="card-body">
-<div class="field-row" style="gap:6px;flex-wrap:wrap">
-  <button class="btn btn-sm btn-primary" id="persona-default" onclick="setPersonality('default')">默认</button>
-  <button class="btn btn-sm" id="persona-friendly" onclick="setPersonality('friendly')">热情</button>
-  <button class="btn btn-sm" id="persona-cool" onclick="setPersonality('cool')">高冷</button>
-  <button class="btn btn-sm" id="persona-humorous" onclick="setPersonality('humorous')">幽默</button>
-</div>
-</div>
-</div>
-
 
 <div class="card glass">
-<div class="card-header"><svg width="14" height="14"><use href="#icon-settings"/></svg> <span>AI 提供商</span></div>
-<div class="card-body">
-<div id="apiProviderList"></div>
-<button class="btn btn-sm" onclick="apiAddProvider()" style="margin-top:4px">+ 添加节点</button>
-<div class="field-row" style="gap:8px;margin-top:8px">
-  <button class="btn btn-primary btn-sm" onclick="apiSaveConfig()">保存配置</button>
-  <button class="btn btn-sm" onclick="apiTestActive()" id="apiTestBtn">测试连通性</button>
-  <span id="apiTestResult" style="font-size:12px;color:var(--text3)"></span>
+  <div class="card-header"><svg width="14" height="14"><use href="#icon-settings"/></svg> <span>API 配置</span><span class="asst-key-tip">仅保存在本机</span></div>
+  <div class="card-body">
+    <div class="field-row asst-cfg-row">
+      <span class="asst-label">服务商</span>
+      <select class="combo" id="asstProvider" onchange="asstProviderChange(this.value)" style="flex:1"></select>
+      <span class="asst-label">模型</span>
+      <input class="input glass" id="asstModel" placeholder="deepseek-chat" style="flex:1.2">
+    </div>
+    <div class="field-row asst-cfg-row">
+      <span class="asst-label">Base URL</span>
+      <input class="input glass" id="asstBaseUrl" placeholder="https://api.deepseek.com/v1" style="flex:1.4">
+      <span class="asst-label">API Key</span>
+      <input class="input glass" id="asstApiKey" type="password" placeholder="sk-..." autocomplete="off" style="flex:1.2">
+    </div>
+    <div class="field-row" style="gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" onclick="asstSave()" id="asstSaveBtn"><svg width="12" height="12"><use href="#icon-settings"/></svg> 保存配置</button>
+      <button class="btn btn-sm" onclick="asstTest()">测试连通性</button>
+      <span id="asstSaveMsg" class="asst-save-msg"></span>
+    </div>
+  </div>
 </div>
-</div>
-</div>
-
 
 <div class="card glass">
-<div class="card-header"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> <span>AI 对话与控制</span> <button class="btn btn-sm" onclick="aiChatClear()" style="margin-left:auto"><svg width="11" height="11"><use href="#icon-delete"/></svg> 清空</button></div>
-<div class="card-body" id="aiChatMessages" style="overflow-y:auto;display:flex;flex-direction:column;gap:8px;min-height:180px;max-height:260px">
-<div class="empty-text" style="padding:30px 0;text-align:center;color:var(--text3)">连接 AI 后可在此对话控制机器人</div>
+  <div class="card-header"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> <span>智能对话</span><button class="btn btn-sm" onclick="asstClearChat()" style="margin-left:auto"><svg width="11" height="11"><use href="#icon-delete"/></svg> 清空</button></div>
+  <div class="card-body asst-chat-body">
+    <div class="asst-quick-row">
+      <button class="btn btn-sm" onclick="asstQuick('crash')">🩺 分析最近崩溃日志</button>
+      <button class="btn btn-sm" onclick="asstQuick('mods')">🧩 推荐好用的模组</button>
+      <button class="btn btn-sm" onclick="asstQuick('shader')">🌅 帮我找光影</button>
+      <button class="btn btn-sm" onclick="asstQuick('pack')">📦 推荐整合包</button>
+      <button class="btn btn-sm" onclick="asstQuick('help')">💡 启动器怎么用</button>
+    </div>
+    <div class="asst-chat" id="asstMessages">
+      <div class="asst-empty">配置并启用智能助手后即可对话：可以分析崩溃日志、查找模组/整合包/光影，也能解答启动器与游戏问题。</div>
+    </div>
+    <div class="asst-input-row">
+      <input class="input glass" id="asstInput" placeholder="输入问题，例如：帮我找一个 1.20.1 的优化模组…" onkeydown="if(event.key==='Enter')asstSend()">
+      <button class="btn btn-primary btn-sm" id="asstSendBtn" onclick="asstSend()">发送</button>
+    </div>
+  </div>
 </div>
-<div class="card-body" style="border-top:1px solid var(--glass-border);padding:8px 12px">
-<div class="field-row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">
-  <button class="btn btn-sm" onclick="botExec('FOLLOW')"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 3l14 9-14 9V3z"/></svg> 跟随</button>
-  <button class="btn btn-sm" onclick="botExec('STOP')">停止</button>
-  <button class="btn btn-sm" onclick="botExec('COME')">过来</button>
-  <button class="btn btn-sm" onclick="botMine()">挖矿</button>
-  <button class="btn btn-sm" onclick="botExec('ATTACK')">战斗</button>
-  <button class="btn btn-sm" onclick="botExec('COLLECT')">拾取</button>
-  <button class="btn btn-sm" onclick="botExec('DEFEND')">🛡 防御</button>
-  <button class="btn btn-sm" onclick="botExec('DEPOSIT_CHEST')">📦 存箱</button>
-  <button class="btn btn-sm" onclick="botExec('INVENTORY_CHECK')">🎒 背包</button>
-  <button class="btn btn-sm" onclick="botExec('SUMMON')">召唤</button>
-  <button class="btn btn-sm" onclick="botExec('DISMISS')">解散</button>
-</div>
-<div class="field-row" style="gap:6px">
-  <input class="input glass" id="botInput" placeholder="输入消息，按 Enter 发送给 AI..." style="flex:1" onkeydown="if(event.key==='Enter')aiChatSend()">
-  <button class="btn btn-primary btn-sm" id="botChatSendBtn" onclick="aiChatSend()">发送</button>
-</div>
-<div class="bot-log" id="botLog" style="height:140px;overflow-y:auto;padding:8px 10px;font-size:12px;background:var(--bg-alt);border-radius:var(--radius);border:1px solid var(--glass-border);margin-top:8px">
-<p class="empty-text" style="padding:20px 0" data-i18n="botEmpty">连接机器人后操作日志将显示在此</p>
-</div>
-</div>
+
+<div class="card glass">
+  <div class="card-header"><svg width="14" height="14"><use href="#icon-resource"/></svg> <span>资源查找</span><span class="asst-key-tip">Modrinth</span></div>
+  <div class="card-body">
+    <div class="field-row" style="gap:8px;flex-wrap:wrap">
+      <input class="input glass" id="asstResQuery" placeholder="输入资源关键词，如 sodium / 光影 / 小地图" style="flex:1;min-width:160px" onkeydown="if(event.key==='Enter')asstSearchRes()">
+      <select class="combo" id="asstResType" style="width:auto">
+        <option value="all">全部</option>
+        <option value="mod">模组</option>
+        <option value="modpack">整合包</option>
+        <option value="shader">光影</option>
+        <option value="resourcepack">资源包</option>
+      </select>
+      <button class="btn btn-sm btn-primary" onclick="asstSearchRes()" id="asstResBtn"><svg width="12" height="12"><use href="#icon-search"/></svg> 查找</button>
+    </div>
+    <div id="asstResResults" class="asst-res-list"><div class="asst-empty" style="padding:10px 0">输入关键词查找模组、整合包、光影等资源，可直接查看详情或让智能助手解读。</div></div>
+  </div>
 </div>
 
 </div>

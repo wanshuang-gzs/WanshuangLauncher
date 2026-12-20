@@ -12,8 +12,8 @@ android {
         // 保持 targetSdk 28：安卓 10+ 只对 targetSdk>=29 的应用禁止执行私有目录下的二进制，
         // 而启动 Minecraft 必须能执行 runtime/java/bin/java。
         targetSdk 28
-        versionCode 129
-        versionName "1.2.9"
+        versionCode 200084
+        versionName "v1.3.5-android.6"
     }
 
     buildTypes {

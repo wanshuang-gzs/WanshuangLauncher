@@ -136,7 +136,6 @@
     // app
     getLogo: () => call('app:logo'),
     getAppVersion: () => call('app:version'),
-    checkUpdate: () => call('app:checkUpdate'),
 
     // events
     onLog: on('mc:log'),
@@ -148,33 +147,15 @@
     listSkins: (after) => call('skins:list', [{ after: after }]),
     applySkin: (payload) => call('skins:apply', [payload]),
 
-    // AI bot (PC only)
-    botConnect: (o) => call('bot:connect', [o]),
-    botDisconnect: () => call('bot:disconnect'),
-    botStatus: () => call('bot:status'),
-    botExec: (a) => call('bot:exec', [a]),
-    botChat: (m) => call('bot:chat', [m]),
-    onBotStatus: on('bot:status'),
-    onBotProgress: on('bot:progress'),
-    botConfigGet: () => call('bot:config:get'),
-    botConfigSet: (kv) => call('bot:config:set', [kv]),
-    botConfigReset: () => call('bot:config:reset'),
-    botModeSet: (m) => call('bot:mode:set', [m]),
-    botApiGet: () => call('bot:api:get'),
-    botApiPresets: () => call('bot:api:presets'),
-    botApiSave: (c) => call('bot:api:save', [c]),
-    botApiTest: (p) => call('bot:api:test', [p]),
-    botApiChat: (m) => call('bot:api:chat', [m]),
-    onBotChatStream: on('bot:chat:stream'),
-    onBotDebug: on('bot:debug'),
-    botChatClear: () => call('bot:chat:clear'),
-    botChatHistory: () => call('bot:chat:history'),
-    botPersonality: () => call('bot:personality:get'),
-    botPersonalitySet: (n) => call('bot:personality:set', [n]),
-    botSummon: (o) => call('bot:summon', [o]),
-    botDismiss: () => call('bot:dismiss'),
-    botSaveState: () => call('bot:state:save'),
-    botLoadState: () => call('bot:state:load'),
+    // 智能助手（替换原 AI 队友）：用户自填 API Key
+    assistantConfigGet: () => call('assistant:config:get'),
+    assistantConfigSave: (c) => call('assistant:config:save', [c]),
+    assistantStatus: () => call('assistant:status'),
+    assistantTest: () => call('assistant:test'),
+    assistantChat: (t) => call('assistant:chat', [t]),
+    assistantChatClear: () => call('assistant:chat:clear'),
+    assistantSearch: (o) => call('assistant:search', [o]),
+    assistantCrashAnalyze: () => call('assistant:crashAnalyze'),
 
     // EasyTier 联机 (PC only)
     etStart: () => call('et:start'),

@@ -39,7 +39,7 @@ LIBS="$ROOT/app/libs"
 ZDEC="$BASE/.work/zdec"
 WORK="$BASE/.work/ourbuild"
 OUT="$ROOT/build"
-VERSION_NAME="v1.3.5-android.5"
+VERSION_NAME="v1.3.5-android.6"
 APK_NAME="WanshuangLauncher-${VERSION_NAME}.apk"
 APKTOOL="$BASE/.work/apktool.jar"
 KS="$ROOT/keystore/wanshuang.jks"
@@ -65,7 +65,7 @@ JAVAC_OUT=$(javac -source 8 -target 8 -encoding UTF-8 -nowarn \
   "$SRC/Threads.java" "$SRC/Updater.java" "$SRC/Versions.java" "$SRC/XzTar.java" \
   "$SRC/NetFeatures.java" "$SRC/MpRelay.java" "$SRC/TerracottaBridge.java" "$SRC/WslTerracottaVpnService.java" \
   "$SRC/InstallerJvm.java" "$SRC/WslJvm.java" "$SRC/WslJvmService.java" "$SRC/PluginAudit.java" "$SRC/WslCrash.java" "$SRC/WslCrashActivity.java" "$SRC/WslGameProcessProbe.java" \
-  "$SRC/TilPatch.java" 2>&1)
+  "$SRC/TilPatch.java" "$SRC/Assistant.java" 2>&1)
 JAVAC_RC=$?
 set -e
 echo "$JAVAC_OUT" | grep -v "bootstrap class path" || true
@@ -85,9 +85,10 @@ find "$WORK/classes" "$WORK/libs" -name '*.class' > "$WORK/classes.txt"
 mv "$WORK/dex/classes.dex" "$WORK/classes4.dex"
 
 echo "▸ 3/6 同步 WebView 前端资源与 TIL 补丁资源到套壳底包"
-rm -rf "$ZDEC/assets/ui" "$ZDEC/assets/wsl-til"
-mkdir -p "$ZDEC/assets/ui" "$ZDEC/assets/wsl-til"
+rm -rf "$ZDEC/assets/ui" "$ZDEC/assets/public" "$ZDEC/assets/wsl-til"
+mkdir -p "$ZDEC/assets/ui" "$ZDEC/assets/public" "$ZDEC/assets/wsl-til"
 cp -r "$ROOT/app/src/main/assets/ui/." "$ZDEC/assets/ui/"
+cp -r "$ROOT/app/src/main/assets/public/." "$ZDEC/assets/public/"
 cp -r "$ROOT/app/src/main/assets/wsl-til/." "$ZDEC/assets/wsl-til/"
 rm -f "$ZDEC/assets/wsl-agent.jar"
 

@@ -1,6 +1,6 @@
 # 晚霜启动器 Android 版
 
-本目录存放套壳安卓版的源码与构建脚本。当前发布线对应 `v1.3.5-android.4`，包名保持底包 `com.movtery.zalithlauncher.v2`，功能层源码包名为 `com.wanshuang.launcher`。
+本目录存放套壳安卓版的源码与构建脚本。当前发布线对应 `v1.3.5-android.6`，包名保持底包 `com.movtery.zalithlauncher.v2`，功能层源码包名为 `com.wanshuang.launcher`。
 
 ## 目录结构
 

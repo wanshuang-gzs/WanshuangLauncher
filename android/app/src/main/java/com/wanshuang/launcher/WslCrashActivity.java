@@ -28,6 +28,7 @@ public class WslCrashActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Core.attachProcess(getApplicationContext());
         boolean gameCrash = "EXIT_JVM".equals(getIntent().getStringExtra("BUNDLE_EXIT_TYPE"));
         logText = readLog();
 
@@ -73,16 +74,19 @@ public class WslCrashActivity extends Activity {
         actions.setGravity(Gravity.END);
         actions.setPadding(0, dp(18), 0, 0);
 
+        Button analyze = primaryButton("智能助手分析");
         Button share = secondaryButton("分享日志");
         Button restart = primaryButton("重启应用");
         Button exit = secondaryButton("退出应用");
+        analyze.setOnClickListener(v -> analyzeWithAssistant(analyze));
         share.setOnClickListener(v -> shareLog());
         restart.setOnClickListener(v -> restartApp());
         exit.setOnClickListener(v -> exitApp());
 
-        actions.addView(exit, layout(0, dp(12), true));
-        actions.addView(share, layout(0, dp(12), true));
-        actions.addView(restart, layout(0, dp(12), true));
+        actions.addView(analyze, layout(0, dp(10), true));
+        actions.addView(exit, layout(0, dp(10), true));
+        actions.addView(share, layout(0, dp(10), true));
+        actions.addView(restart, layout(0, dp(10), true));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -126,6 +130,38 @@ public class WslCrashActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(42), weight);
         if (horizontal) p.setMarginStart(margin);
         return p;
+    }
+
+    /** 调用智能助手分析当前崩溃日志（未配置 API Key 时给出明确提示）。 */
+    private void analyzeWithAssistant(Button btn) {
+        btn.setEnabled(false);
+        btn.setText("分析中...");
+        TextView tv = new TextView(this);
+        tv.setText("正在请求智能助手分析日志，请稍候...");
+        tv.setTextSize(13);
+        tv.setLineSpacing(dp(4), 1f);
+        tv.setPadding(dp(18), dp(14), dp(18), dp(14));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("智能助手分析")
+                .setView(sv)
+                .setPositiveButton("关闭", null)
+                .create();
+        dialog.show();
+        new Thread(() -> {
+            org.json.JSONObject r = Assistant.analyzeCrash(logText);
+            runOnUiThread(() -> {
+                btn.setEnabled(true);
+                btn.setText("智能助手分析");
+                if (r.optBoolean("ok")) {
+                    tv.setText(r.optString("text", ""));
+                } else {
+                    String err = r.optString("error", "未知错误");
+                    tv.setText("分析失败：" + err + "\n\n请确认已在启动器左侧「智能助手」页面启用并填写可用的 API Key。");
+                }
+            });
+        }, "wsl-assistant-crash").start();
     }
 
     private void shareLog() {
