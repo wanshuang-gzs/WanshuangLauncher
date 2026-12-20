@@ -1971,7 +1971,7 @@ async function ensureSkinService(sendLog) {
       const p = u.pathname;
       if (p === '/' || p === '/api/yggdrasil') {
         return sendJson({
-          meta: { serverName: 'Wanshuang Launcher', implementationName: 'wanshuang-skin-service', implementationVersion: app.getVersion() },
+          meta: { serverName: 'WanshuangLauncher', implementationName: 'wanshuang-skin-service', implementationVersion: app.getVersion() },
           skinDomains: ['127.0.0.1', 'localhost'],
           signaturePublickey: publicPem,
         });

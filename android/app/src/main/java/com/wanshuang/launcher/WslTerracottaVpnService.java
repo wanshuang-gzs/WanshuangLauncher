@@ -166,7 +166,7 @@ public class WslTerracottaVpnService extends VpnService {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_menu_share)
-                .setContentTitle("Wanshuang Launcher · 陶瓦联机")
+                .setContentTitle("WanshuangLauncher · 陶瓦联机")
                 .setContentText("联机隧道运行中")
                 .setOngoing(true)
                 .setShowWhen(false);

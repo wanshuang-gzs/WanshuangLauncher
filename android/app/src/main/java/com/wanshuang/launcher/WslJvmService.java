@@ -340,7 +340,7 @@ public final class WslJvmService extends Service {
             } else {
                 b = new Notification.Builder(this);
             }
-            b.setContentTitle("Wanshuang Launcher")
+            b.setContentTitle("WanshuangLauncher")
                     .setContentText("正在运行游戏加载器安装器…")
                     .setSmallIcon(android.R.drawable.stat_sys_download)
                     .setOngoing(true);

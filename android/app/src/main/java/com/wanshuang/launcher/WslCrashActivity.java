@@ -21,7 +21,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 万双自有的崩溃报告界面：避免崩溃时仍套出底包 Zalith 的弹窗。 */
+/** 晚霜启动器自有的崩溃报告界面：避免崩溃时仍套出底包 Zalith 的弹窗。 */
 public class WslCrashActivity extends Activity {
     private String logText = "";
 
@@ -40,7 +40,7 @@ public class WslCrashActivity extends Activity {
         root.setBackgroundColor(0xFFF4F7FE);
 
         TextView title = new TextView(this);
-        title.setText(gameCrash ? "游戏运行失败" : "Wanshuang Launcher 遇到问题");
+        title.setText(gameCrash ? "游戏运行失败" : "晚霜启动器遇到问题");
         title.setTextColor(0xFF17263D);
         title.setTextSize(24);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
@@ -167,7 +167,7 @@ public class WslCrashActivity extends Activity {
     private void shareLog() {
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_SUBJECT, "Wanshuang Launcher 崩溃日志");
+        intent.putExtra(Intent.EXTRA_SUBJECT, "晚霜启动器崩溃日志");
         intent.putExtra(Intent.EXTRA_TEXT, logText);
         startActivity(Intent.createChooser(intent, "分享日志"));
     }

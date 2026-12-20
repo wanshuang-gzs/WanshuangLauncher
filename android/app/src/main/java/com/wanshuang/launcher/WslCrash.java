@@ -11,7 +11,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * 万双自有崩溃记录：先落一份带版本号和进程名的 wsl-crash.log。
+ * 晚霜启动器自有崩溃记录：先落一份带版本号和进程名的 wsl-crash.log。
  * 接管后直接打开自有崩溃 Activity，不再调用底包的 FatalErrorActivity。
  */
 final class WslCrash {
@@ -58,7 +58,7 @@ final class WslCrash {
             if (parent != null) parent.mkdirs();
             writer = new FileWriter(f, false);
             PrintWriter out = new PrintWriter(writer);
-            out.println("Wanshuang Launcher crash report");
+            out.println("WanshuangLauncher crash report");
             out.println("version: " + Core.VERSION_NAME);
             out.println("time: " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
             out.println("process: " + currentProcessName());

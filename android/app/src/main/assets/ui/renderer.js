@@ -155,6 +155,10 @@ function applyLang() {
   document.querySelectorAll('[placeholder][data-i18n]').forEach(el => {
     el.placeholder = t(el.dataset.i18n);
   });
+  // 品牌名：中文「晚霜启动器」，英文「WanshuangLauncher」
+  const brand = document.getElementById('titlebar-title');
+  if (brand) brand.textContent = lang === 'en' ? 'WanshuangLauncher' : '晚霜启动器';
+  document.title = lang === 'en' ? 'WanshuangLauncher' : '晚霜启动器 WanshuangLauncher';
 }
 
 function $(id) { return document.getElementById(id) }
@@ -2489,7 +2493,7 @@ function asstQuick(kind) {
     mods: '帮我找一些 1.20.1 优化 模组',
     shader: '帮我找一些光影',
     pack: '帮我找一些整合包',
-    help: '请介绍一下万双启动器的安卓版怎么用：如何下载版本、导入整合包、管理模组和检查更新。'
+    help: '请介绍一下晚霜启动器的安卓版怎么用：如何下载版本、导入整合包、管理模组和检查更新。'
   };
   asstSend(prompts[kind] || kind);
 }

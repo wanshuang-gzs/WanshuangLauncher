@@ -303,7 +303,7 @@ public final class Skins {
                 if (path.equals("/") || path.startsWith("/api/yggdrasil")) {
                     JSONObject o = new JSONObject();
                     JSONObject meta = new JSONObject();
-                    meta.put("serverName", "Wanshuang Launcher");
+                    meta.put("serverName", "WanshuangLauncher");
                     meta.put("implementationName", "wanshuang-skin-service");
                     meta.put("implementationVersion", Core.VERSION_NAME);
                     o.put("meta", meta);

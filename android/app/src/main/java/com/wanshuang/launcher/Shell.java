@@ -508,7 +508,7 @@ public final class Shell {
         SharedPreferences.Editor ed = sp.edit();
         ed.putString("javaRuntime", runtimeName);
         ed.putBoolean("autoPickJavaRuntime", false);
-        ed.putBoolean("versionIsolation", false); // 与万双启动器的 .minecraft 根目录布局保持一致
+        ed.putBoolean("versionIsolation", false); // 与晚霜启动器的 .minecraft 根目录布局保持一致
         int ram = maxRam;
         if (ram < 256) ram = 4096;
         ed.putInt("ramAllocation", ram);

@@ -641,7 +641,7 @@ final class Assistant {
                 }
             }
 
-            String system = "你是「万双启动器（Wanshuang Launcher）」安卓版的智能助手，熟悉 Minecraft Java 版、整合包、"
+            String system = "你是「晚霜启动器（WanshuangLauncher）」安卓版的智能助手，熟悉 Minecraft Java 版、整合包、"
                     + "模组（Fabric/Forge/NeoForge/Quilt）、光影、资源包、Java 运行时与启动器使用。\n"
                     + "回答要简洁、实用，默认使用中文。可以帮用户：分析游戏崩溃/报错日志并指出原因与解决步骤、"
                     + "推荐和查找模组/整合包/光影等资源、解释启动器功能与常见问题。\n"
