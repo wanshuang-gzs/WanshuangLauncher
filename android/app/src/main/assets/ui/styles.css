@@ -384,6 +384,12 @@ select.glass:hover { border-color: var(--glass-border-hover) }
 .modal-body { padding: 20px; display: flex; flex-direction: column; gap: 12px; max-height: 60vh; overflow-y: auto }
 .modal-body .input.glass { width: 100% }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--glass-border) }
+.folder-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; cursor: pointer; transition: background .15s ease }
+.folder-row:hover { background: var(--glass-hover) }
+.folder-row.file { cursor: default }
+.folder-row .folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text) }
+.folder-row .folder-meta { font-size: 11px; color: var(--text3); flex-shrink: 0 }
+.folder-row .folder-icon { color: var(--accent); flex-shrink: 0 }
 .hint { font-size: 12px; color: var(--text3); line-height: 1.4 }
 
 /* User card in modal */

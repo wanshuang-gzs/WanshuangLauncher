@@ -39,7 +39,8 @@ LIBS="$ROOT/app/libs"
 ZDEC="$BASE/.work/zdec"
 WORK="$BASE/.work/ourbuild"
 OUT="$ROOT/build"
-VERSION_NAME="v1.3.5-android.6"
+VERSION_NAME="v1.3.5-android.7"
+VERSION_CODE="200083"
 APK_NAME="WanshuangLauncher-${VERSION_NAME}.apk"
 APKTOOL="$BASE/.work/apktool.jar"
 KS="$ROOT/keystore/wanshuang.jks"
@@ -94,6 +95,10 @@ rm -f "$ZDEC/assets/wsl-agent.jar"
 
 echo "▸ 4/6 apktool 重建底包（Zalith 2.8.2 + 新 Manifest）"
 rm -f "$BASE/.work/shell-unsigned.apk"
+if [ -f "$ZDEC/apktool.yml" ]; then
+  sed -i "s/^  versionName:.*/  versionName: ${VERSION_NAME}/" "$ZDEC/apktool.yml"
+  sed -i "s/^  versionCode:.*/  versionCode: ${VERSION_CODE}/" "$ZDEC/apktool.yml"
+fi
 java -Xmx3g -jar "$APKTOOL" b "$ZDEC" -o "$BASE/.work/shell-unsigned.apk"
 
 echo "▸ 5/6 追加 classes4.dex + zipalign"

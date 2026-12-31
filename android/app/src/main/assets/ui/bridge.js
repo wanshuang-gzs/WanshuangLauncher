@@ -123,8 +123,10 @@
     readFile: (p) => call('mc:readFile', [p]),
     ensureDir: (p) => call('mc:ensureDir', [p]),
     readDir: (p) => call('mc:readDir', [p]),
+    listDir: (p) => call('mc:listDir', [p]),
+    importFiles: (dir, exts) => call('mc:importFiles', [dir, exts || []]),
     downloadFile: (u, d) => call('mc:downloadFile', [u, d]),
-    openDir: (p) => call('mc:openDir', [p]),
+    openDir: (p) => (typeof openFolderBrowser === 'function' ? openFolderBrowser(p) : call('mc:openDir', [p])),
     openUrl: (u) => call('mc:openUrl', [u]),
     deleteFile: (p) => call('mc:deleteFile', [p]),
 

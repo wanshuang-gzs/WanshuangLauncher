@@ -225,7 +225,7 @@
 <div class="card-body" id="localVerList"><p class="empty-text" data-i18n="noDownloaded">暂无已下载的版本</p></div>
 </div>
 <div class="card glass">
-<div class="card-header"><svg width="14" height="14"><use href="#icon-resource"/></svg> <span data-i18n="modManage">模组管理</span> <button class="btn" onclick="preinstallMods()" style="margin-left:auto"><svg width="11" height="11"><use href="#icon-download"/></svg> <span data-i18n="preinstallMods">预装皮肤模组</span></button> <button class="btn" onclick="window.wsl.openDir(minecraftDir + '/mods')"><svg width="11" height="11"><use href="#icon-folder"/></svg> <span data-i18n="openFolder">打开文件夹</span></button> <button class="btn" onclick="loadMods()"><svg width="11" height="11"><use href="#icon-refresh"/></svg> <span data-i18n="refresh">刷新</span></button></div>
+<div class="card-header"><svg width="14" height="14"><use href="#icon-resource"/></svg> <span data-i18n="modManage">模组管理</span> <button class="btn" onclick="importMods()" style="margin-left:auto"><svg width="11" height="11"><use href="#icon-plus"/></svg> <span data-i18n="importMods">导入模组</span></button> <button class="btn" onclick="openModsFolder()"><svg width="11" height="11"><use href="#icon-folder"/></svg> <span data-i18n="openFolder">打开文件夹</span></button> <button class="btn" onclick="preinstallMods()"><svg width="11" height="11"><use href="#icon-download"/></svg> <span data-i18n="preinstallMods">预装皮肤模组</span></button> <button class="btn" onclick="loadMods()"><svg width="11" height="11"><use href="#icon-refresh"/></svg> <span data-i18n="refresh">刷新</span></button></div>
 <div class="card-body">
 <input class="input glass" id="modSearch" placeholder="" oninput="filterMods()" style="max-width:200px;margin-bottom:8px">
 <div class="mods-grid" id="modsGrid" style="max-height:300px;overflow-y:auto"><p class="empty-text" data-i18n="modNone">暂无模组</p></div>
@@ -747,6 +747,27 @@
 <button class="btn" id="javaDlBrowseBtn" onclick="browseJavaForDl()"><span data-i18n="javaDlBrowse">手动选择 javaw.exe</span></button>
 <button class="btn" id="javaDlLaterBtn" onclick="closeJavaDlModal()"><span data-i18n="javaDlLater">稍后再说</span></button>
 <button class="btn btn-primary" id="javaDlRetryBtn" onclick="startJavaDownload()" style="display:none"><span data-i18n="javaDlRetry">重试</span></button>
+</div>
+</div>
+</div>
+
+<!-- Folder Browser Modal -->
+<div class="modal" id="folderModal">
+<div class="modal-box glass" style="width:640px;max-width:94vw;max-height:88vh;display:flex;flex-direction:column">
+<div class="modal-head"><h3 id="folderTitle">文件夹</h3><button class="btn btn-icon" onclick="closeFolderBrowser()"><svg width="14" height="14"><use href="#icon-close"/></svg></button></div>
+<div class="modal-body" style="gap:8px;overflow:hidden;flex:1;min-height:0">
+<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+<button class="btn btn-sm" onclick="folderUp()"><svg width="11" height="11"><use href="#icon-back"/></svg> <span data-i18n="folderUp">上一级</span></button>
+<button class="btn btn-sm" onclick="folderJump('game')"><span data-i18n="folderGameDir">游戏目录</span></button>
+<button class="btn btn-sm" onclick="folderJump('mods')"><span data-i18n="folderModsDir">模组目录</span></button>
+<button class="btn btn-sm" onclick="loadFolderList()"><svg width="11" height="11"><use href="#icon-refresh"/></svg></button>
+</div>
+<div id="folderPath" style="font-size:11px;color:var(--text3);word-break:break-all;line-height:1.5"></div>
+<div id="folderList" style="flex:1;min-height:140px;max-height:42vh;overflow-y:auto;border:1px solid var(--glass-border);border-radius:8px;padding:4px"><p class="empty-text" style="padding:24px 0">...</p></div>
+</div>
+<div class="modal-foot">
+<button class="btn btn-primary btn-sm" id="folderImportBtn" onclick="folderImport()"><svg width="12" height="12"><use href="#icon-plus"/></svg> <span id="folderImportLabel">导入文件到此文件夹</span></button>
+<button class="btn" onclick="closeFolderBrowser()"><span data-i18n="close">关闭</span></button>
 </div>
 </div>
 </div>

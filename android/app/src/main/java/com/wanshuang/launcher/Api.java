@@ -9,6 +9,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -186,6 +187,12 @@ public final class Api {
                 String[] names = f.list();
                 if (names != null) for (String n : names) arr.put(n);
                 return arr.toString();
+            }
+            case "mc:listDir": return listDir(argStr(a, 0)).toString();
+            case "mc:importFiles": {
+                String targetDir = argStr(a, 0);
+                JSONArray exts = a.optJSONArray(1);
+                return importFiles(act, targetDir, exts).toString();
             }
             case "mc:downloadFile": {
                 File dest = new File(a.optString(1));
@@ -457,6 +464,108 @@ public final class Api {
             if (kids != null) for (File k : kids) deleteRecursive(k);
         }
         return f.delete();
+    }
+
+    /** 列出目录内容，目录排在前面，供启动器内置文件浏览器使用。 */
+    private static JSONArray listDir(String path) {
+        JSONArray arr = new JSONArray();
+        if (path == null || path.isEmpty()) return arr;
+        File dir = new File(path);
+        if (!dir.exists() || !dir.isDirectory()) return arr;
+        File[] files = dir.listFiles();
+        if (files == null) return arr;
+        java.util.Arrays.sort(files, (x, y) -> {
+            boolean dx = x.isDirectory(), dy = y.isDirectory();
+            if (dx != dy) return dx ? -1 : 1;
+            return x.getName().compareToIgnoreCase(y.getName());
+        });
+        for (File f : files) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("name", f.getName());
+                o.put("path", f.getAbsolutePath());
+                o.put("dir", f.isDirectory());
+                o.put("size", f.isDirectory() ? 0 : f.length());
+                o.put("mtime", f.lastModified());
+                arr.put(o);
+            } catch (Exception ignored) {}
+        }
+        return arr;
+    }
+
+    /** 从系统文件选择器导入文件到指定目录；exts 为空表示不限制扩展名。 */
+    private static JSONObject importFiles(MainActivity act, String targetDir, JSONArray exts) throws Exception {
+        JSONObject result = new JSONObject();
+        JSONArray imported = new JSONArray();
+        JSONArray failed = new JSONArray();
+        result.put("imported", imported);
+        result.put("failed", failed);
+        result.put("dir", targetDir == null ? "" : targetDir);
+        if (targetDir == null || targetDir.isEmpty()) {
+            result.put("error", "目标目录为空");
+            return result;
+        }
+        File dir = new File(targetDir);
+        if (!dir.exists() && !dir.mkdirs()) {
+            result.put("error", "无法创建目标目录");
+            return result;
+        }
+        if (!dir.isDirectory()) {
+            result.put("error", "目标路径不是文件夹");
+            return result;
+        }
+        List<Uri> uris = act.pickFiles("*/*", "选择要导入的文件");
+        if (uris == null || uris.isEmpty()) {
+            result.put("cancelled", true);
+            return result;
+        }
+        for (Uri uri : uris) {
+            String rawName = act.displayName(uri);
+            String name = safeImportName(rawName);
+            File tmp = new File(dir, "." + name + ".wslimport");
+            try {
+                if (name.isEmpty() || ".".equals(name) || "..".equals(name)) throw new Exception("文件名无效");
+                if (!allowedImportName(name, exts)) throw new Exception("不支持的文件类型");
+                File out = new File(dir, name);
+                try (InputStream in = Core.ctx.getContentResolver().openInputStream(uri);
+                     FileOutputStream os = new FileOutputStream(tmp)) {
+                    if (in == null) throw new Exception("无法读取文件");
+                    byte[] buf = new byte[128 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                if (out.exists() && !out.delete()) throw new Exception("无法覆盖同名文件");
+                if (!tmp.renameTo(out)) throw new Exception("保存失败");
+                imported.put(name);
+            } catch (Throwable t) {
+                try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
+                JSONObject f = new JSONObject();
+                f.put("name", rawName == null ? "" : rawName);
+                f.put("error", t.getMessage() == null ? String.valueOf(t) : t.getMessage());
+                failed.put(f);
+            }
+        }
+        return result;
+    }
+
+    private static boolean allowedImportName(String name, JSONArray exts) {
+        if (exts == null || exts.length() == 0) return true;
+        String lower = name.toLowerCase();
+        for (int i = 0; i < exts.length(); i++) {
+            String e = exts.optString(i, "").trim().toLowerCase();
+            if (!e.isEmpty() && (lower.endsWith("." + e) || lower.endsWith("." + e + ".disabled"))) return true;
+        }
+        return false;
+    }
+
+    private static String safeImportName(String raw) {
+        if (raw == null) return "";
+        String name = raw.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").trim();
+        if (name.length() > 180) name = name.substring(name.length() - 180);
+        return name;
     }
 
     private static JSONArray listMods(String version) {
