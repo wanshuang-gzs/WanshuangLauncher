@@ -36,6 +36,11 @@ class GameContainerView @JvmOverloads constructor(
         mouseMode = if (mode == "absolute") "absolute" else "relative"
     }
 
+    /** 安全区内缩（挖孔 / 系统栏）：虚拟按键与摇杆避开这些区域。 */
+    fun setSafeInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        controls.setSafeInsets(left, top, right, bottom)
+    }
+
     /** 正在拖动摇杆的手指。 */
     private var joystickPointer = -1
     private val joyKeys = HashSet<Int>()
@@ -126,6 +131,7 @@ class GameContainerView @JvmOverloads constructor(
         joyKeys.clear()
         joystickPointer = -1
         controls.resetJoystickKnob()
+        controls.setJoystickState(false, false, false, false, false)
     }
 
     /** 按摇杆偏移换算 W/A/S/D 按键状态（数字方向，兼容所有版本）。 */
@@ -148,6 +154,7 @@ class GameContainerView @JvmOverloads constructor(
         for (k in pressed) if (k !in joyKeys) InputSender.sendGlfwKey(k, true)
         joyKeys.clear()
         joyKeys.addAll(pressed)
+        controls.setJoystickState(true, 87 in pressed, 68 in pressed, 83 in pressed, 65 in pressed)
     }
 
     /** 开启后只处理按键拖动，不再向游戏发送按键/视角。 */
