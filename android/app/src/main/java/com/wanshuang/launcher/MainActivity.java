@@ -1,6 +1,7 @@
 package com.wanshuang.launcher;
 
 import android.annotation.SuppressLint;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -28,6 +29,8 @@ import org.json.JSONArray;
 
 import java.io.File;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -42,11 +45,15 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1002;
     private static final int REQ_PICK = 1003;
     private static final int REQ_VPN = 1004;
+    private static final int REQ_IMPORT = 1005;
     private volatile boolean vpnFlowActive = false;
     private ValueCallback<Uri[]> pendingFileCallback;
     private volatile CountDownLatch pickLatch;
     private volatile Uri pickedUri;
     private volatile String pickError;
+    private volatile CountDownLatch importLatch;
+    private volatile List<Uri> importUris;
+    private volatile String importError;
 
     private WebView web;
     private volatile String pendingImportPath;
@@ -219,7 +226,7 @@ public class MainActivity extends Activity {
     }
 
     /** 取文件名：兼容 content:// 的 DISPLAY_NAME，兜底用路径末段。 */
-    private String incomingName(Uri uri) {
+    String displayName(Uri uri) {
         String name = null;
         try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
@@ -227,9 +234,15 @@ public class MainActivity extends Activity {
                 if (idx >= 0) name = c.getString(idx);
             }
         } catch (Throwable ignored) {}
-        if (name == null || name.trim().isEmpty()) {
-            name = uri.getLastPathSegment();
-        }
+        if (name == null || name.trim().isEmpty()) name = uri.getLastPathSegment();
+        if (name == null || name.trim().isEmpty()) name = "imported";
+        if (name.contains("?")) name = name.substring(0, name.indexOf("?"));
+        return name;
+    }
+
+    /** 取文件名：兼容 content:// 的 DISPLAY_NAME，兜底用路径末段。 */
+    private String incomingName(Uri uri) {
+        String name = displayName(uri);
         if (name == null || name.trim().isEmpty()) name = "incoming.zip";
         name = name.replace('/', '_').replace('\\', '_');
         if (name.contains("?")) name = name.substring(0, name.indexOf('?'));
@@ -341,6 +354,23 @@ public class MainActivity extends Activity {
             pickError = null;
             CountDownLatch l = pickLatch;
             if (l != null) l.countDown();
+        } else if (requestCode == REQ_IMPORT) {
+            List<Uri> uris = new ArrayList<>();
+            if (resultCode == RESULT_OK && data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null) uris.add(u);
+                    }
+                }
+                Uri single = data.getData();
+                if (uris.isEmpty() && single != null) uris.add(single);
+            }
+            importUris = uris;
+            importError = null;
+            CountDownLatch il = importLatch;
+            if (il != null) il.countDown();
         } else if (requestCode == REQ_VPN) {
             vpnFlowActive = false;
             if (resultCode == RESULT_OK) {
@@ -538,6 +568,39 @@ public class MainActivity extends Activity {
             Core.toast("读取文件失败: " + e.getMessage());
             return null;
         }
+    }
+
+    /** 原生多选文件：用于导入模组/资源到指定目录，返回 content:// 列表（空表示取消）。 */
+    List<Uri> pickFiles(final String mime, final String title) {
+        importUris = null;
+        importError = null;
+        importLatch = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType(mime == null || mime.isEmpty() ? "*/*" : mime);
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (title != null && !title.isEmpty()) i.putExtra(Intent.EXTRA_TITLE, title);
+            try {
+                startActivityForResult(i, REQ_IMPORT);
+            } catch (Exception e) {
+                importError = "无法打开系统文件选择器: " + e.getMessage();
+                CountDownLatch l = importLatch;
+                if (l != null) l.countDown();
+            }
+        });
+        try {
+            if (!importLatch.await(300, TimeUnit.SECONDS)) {
+                Core.toast("选择文件超时");
+                return new ArrayList<>();
+            }
+        } catch (InterruptedException e) {
+            return new ArrayList<>();
+        }
+        if (importError != null) Core.toast(importError);
+        List<Uri> out = importUris;
+        return out == null ? new ArrayList<>() : out;
     }
 
     private File copyToCache(Uri uri) throws Exception {

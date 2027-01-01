@@ -23,6 +23,10 @@ const I18N = {
     search:'搜索...',theme:'主题',theme0:'深空紫',theme1:'蒸汽蓝',theme2:'暗夜紫',theme3:'简约白',theme4:'液态玻璃',theme5:'毛玻璃',multiplayer:'联机',
     importBg:'导入背景',clearBg:'清除背景',
     lang:'语言',openFolder:'打开文件夹',modToggleOn:'已启用',modToggleOff:'已禁用',
+    importMods:'导入模组',close:'关闭',folderUp:'上一级',folderGameDir:'游戏目录',folderModsDir:'模组目录',
+    folderEmpty:'空文件夹',folderNoAccess:'无法读取该文件夹',folderImport:'导入文件到此文件夹',folderImportMod:'导入模组到此文件夹',
+    folderImporting:'正在导入...',folderImportPick:'请选择要导入的文件',folderImportDone:'已导入',folderImportNone:'未选择文件',
+    folderImportFail:'导入失败',folderImportUnsupported:'不支持的文件类型',folderRoot:'已到最顶层',
     all:'全部',modpack:'整合包',shader:'光影',resourcepack:'资源包',world:'世界',
     importPack:'导入整合包',importing:'正在导入...',importDone:'整合包导入完成',importFail:'导入失败',importOnlyModrinth:'目前仅支持导入 Modrinth 整合包',
     searchHint:'输入关键词搜索资源',back:'返回',downloadedVersions:'已下载版本',
@@ -78,6 +82,10 @@ const I18N = {
     search:'Search...',theme:'Theme',theme0:'Deep Purple',theme1:'Steam Blue',theme2:'Night Violet',theme3:'Light',theme4:'Liquid Glass',theme5:'Frosted Glass',multiplayer:'Multiplayer',
     importBg:'Import Background',clearBg:'Clear Background',
     lang:'Language',openFolder:'Open Folder',modToggleOn:'Enabled',modToggleOff:'Disabled',
+    importMods:'Import Mods',close:'Close',folderUp:'Up',folderGameDir:'Game Folder',folderModsDir:'Mods Folder',
+    folderEmpty:'Empty folder',folderNoAccess:'Cannot read this folder',folderImport:'Import Files Here',folderImportMod:'Import Mods Here',
+    folderImporting:'Importing...',folderImportPick:'Choose files to import',folderImportDone:'Imported',folderImportNone:'No files selected',
+    folderImportFail:'Import failed',folderImportUnsupported:'Unsupported file type',folderRoot:'Already at top',
     all:'All',modpack:'Modpack',shader:'Shader',resourcepack:'Resource Pack',world:'World',
     importPack:'Import Modpack',importing:'Importing...',importDone:'Modpack imported',importFail:'Import failed',importOnlyModrinth:'Only Modrinth modpacks are supported for now',
     searchHint:'Search resources',back:'Back',downloadedVersions:'Downloaded Versions',
@@ -994,7 +1002,7 @@ async function showVersionDetail(id) {
     </div>
     <div class="ver-detail-actions">
       ${!isDownloaded && clientUrl ? `<button class="btn btn-primary" onclick="downloadVersion('${id}')"><svg width="14" height="14"><use href="#icon-download"/></svg> ${t('dlVersion')}</button>` : ''}
-      ${isDownloaded ? `<button class="btn btn-sm" onclick="window.wsl.openDir(minecraftDir+'/versions/${id}')"><svg width="12" height="12"><use href="#icon-folder"/></svg> ${t('openVerDir')}</button>` : ''}
+      ${isDownloaded ? `<button class="btn btn-sm" onclick="openVersionFolder('${id}')"><svg width="12" height="12"><use href="#icon-folder"/></svg> ${t('openVerDir')}</button>` : ''}
       ${isDownloaded ? `<button class="btn btn-sm btn-danger" onclick="deleteVersion('${id}')"><svg width="12" height="12"><use href="#icon-delete"/></svg> ${t('delVer')}</button>` : ''}
     </div>
     <div class="ver-loader-section">
@@ -1066,7 +1074,7 @@ async function loadLocalVersions() {
         <span class="lv-name">${escHtml(id)}</span>
         <div class="lv-actions">
           <button class="btn btn-sm btn-primary" onclick="quickLaunch('${id}')"><svg width="12" height="12"><use href="#icon-play"/></svg> ${t('launch')}</button>
-          <button class="btn btn-sm" onclick="window.wsl.openDir(minecraftDir+'/versions/${id}')"><svg width="12" height="12"><use href="#icon-folder"/></svg> ${t('openVerDir')}</button>
+          <button class="btn btn-sm" onclick="openVersionFolder('${id}')"><svg width="12" height="12"><use href="#icon-folder"/></svg> ${t('openVerDir')}</button>
           <button class="btn btn-sm btn-danger" onclick="deleteVersion('${id}')"><svg width="12" height="12"><use href="#icon-delete"/></svg> ${t('delete')}</button>
         </div>
       </div>
@@ -1135,6 +1143,185 @@ function filterMods() { applyModFilter() }
 async function toggleMod(filename) {
   await window.wsl.toggleMod(filename);
   loadMods();
+}
+
+// ── Folder Browser / Import ──
+let folderState = { path: '', title: '', importExts: [], afterImport: null, modsMode: false, items: [], gameDir: '', modsDir: '' };
+let importFilesBusy = false;
+
+async function getCurrentGameDir() {
+  if (!minecraftDir) { try { minecraftDir = await window.wsl.minecraftDir(); } catch {} }
+  const sel = $('verSelect') ? $('verSelect').value : '';
+  return await resolveGameDirForVersion(sel && sel !== t('noVersions') ? sel : '');
+}
+
+async function getCurrentModsDir() {
+  const base = await getCurrentGameDir();
+  const dir = (base || minecraftDir || '').replace(/\/+$/, '') + '/mods';
+  try { await window.wsl.ensureDir(dir); } catch {}
+  return dir;
+}
+
+async function openFolderBrowser(path, opts) {
+  opts = opts || {};
+  if (!minecraftDir) { try { minecraftDir = await window.wsl.minecraftDir(); } catch {} }
+  let p = path || minecraftDir || '';
+  p = String(p).replace(/\\/g, '/').replace(/\/+$/, '');
+  let gameDir = opts.gameDir || '';
+  if (!gameDir) { try { gameDir = await getCurrentGameDir(); } catch {} }
+  gameDir = String(gameDir || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  let modsDir = opts.modsDir || (gameDir ? gameDir + '/mods' : '');
+  folderState = {
+    path: p,
+    title: opts.title || t('folderGameDir'),
+    importExts: opts.importExts || [],
+    afterImport: opts.afterImport || null,
+    modsMode: !!opts.modsMode,
+    items: [],
+    gameDir: gameDir,
+    modsDir: String(modsDir || '').replace(/\\/g, '/').replace(/\/+$/, ''),
+  };
+  $('folderTitle').textContent = folderState.title;
+  $('folderImportLabel').textContent = folderState.modsMode ? t('folderImportMod') : t('folderImport');
+  $('folderModal').classList.add('active');
+  await loadFolderList();
+}
+
+function closeFolderBrowser() {
+  $('folderModal').classList.remove('active');
+  folderState.path = '';
+  folderState.items = [];
+}
+
+async function loadFolderList() {
+  const listEl = $('folderList');
+  if (!listEl) return;
+  $('folderPath').textContent = folderState.path || '';
+  listEl.innerHTML = '<div class="spinner"></div>';
+  try {
+    const raw = await window.wsl.listDir(folderState.path);
+    const items = Array.isArray(raw) ? raw : [];
+    folderState.items = items;
+    if (!items.length) {
+      listEl.innerHTML = '<p class="empty-text" style="padding:24px 0">' + t('folderEmpty') + '</p>';
+      return;
+    }
+    listEl.innerHTML = items.map((it, i) => {
+      const icon = it.dir
+        ? '<svg class="folder-icon" width="16" height="16"><use href="#icon-folder"/></svg>'
+        : '<svg class="folder-icon" width="14" height="14" style="color:var(--text3)"><use href="#icon-resource"/></svg>';
+      const meta = it.dir ? '' : formatSize(it.size || 0);
+      return '<div class="folder-row' + (it.dir ? '' : ' file') + '"' + (it.dir ? ' onclick="folderEnter(' + i + ')"' : '') + '>'
+        + icon
+        + '<span class="folder-name">' + escHtml(it.name) + '</span>'
+        + '<span class="folder-meta">' + meta + '</span>'
+        + '</div>';
+    }).join('');
+  } catch (e) {
+    listEl.innerHTML = '<p class="empty-text" style="padding:24px 0">' + t('folderNoAccess') + '</p>';
+  }
+}
+
+async function folderEnter(index) {
+  const it = folderState.items && folderState.items[index];
+  if (!it || !it.dir) return;
+  folderState.path = String(it.path || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  await loadFolderList();
+}
+
+async function folderUp() {
+  const p = (folderState.path || '').replace(/\/+$/, '');
+  const idx = p.lastIndexOf('/');
+  if (idx <= 0) { toast(t('folderRoot')); return; }
+  folderState.path = p.substring(0, idx);
+  await loadFolderList();
+}
+
+async function folderJump(kind) {
+  if (kind === 'mods') {
+    folderState.path = folderState.modsDir || (await getCurrentModsDir());
+    folderState.modsMode = true;
+    folderState.importExts = ['jar'];
+    folderState.afterImport = loadMods;
+  } else {
+    folderState.path = folderState.gameDir || (await getCurrentGameDir()).replace(/\/+$/, '');
+    folderState.modsMode = false;
+    folderState.importExts = [];
+    folderState.afterImport = null;
+  }
+  $('folderImportLabel').textContent = folderState.modsMode ? t('folderImportMod') : t('folderImport');
+  await loadFolderList();
+}
+
+function showImportResult(r) {
+  if (!r || r.cancelled) return;
+  if (r.error) { toast(t('folderImportFail') + ': ' + r.error, 'error'); return; }
+  const imp = r.imported || [];
+  const fail = r.failed || [];
+  if (imp.length) toast(t('folderImportDone') + ': ' + imp.join(', '), 'success');
+  if (fail.length) toast(t('folderImportFail') + ': ' + fail.map(f => f.name + ' (' + f.error + ')').join(', '), 'error');
+  if (!imp.length && !fail.length) toast(t('folderImportNone'));
+}
+
+async function folderImport() {
+  if (!folderState.path || importFilesBusy) return;
+  importFilesBusy = true;
+  const btn = $('folderImportBtn');
+  if (btn) btn.disabled = true;
+  try {
+    toast(t('folderImporting'));
+    const r = await window.wsl.importFiles(folderState.path, folderState.importExts || []);
+    showImportResult(r);
+    await loadFolderList();
+    if (r && r.imported && r.imported.length && typeof folderState.afterImport === 'function') {
+      try { folderState.afterImport(); } catch {}
+    }
+  } catch (e) {
+    toast(t('folderImportFail') + ': ' + (e && e.message ? e.message : e), 'error');
+  } finally {
+    importFilesBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function importMods() {
+  if (importFilesBusy) return;
+  importFilesBusy = true;
+  try {
+    const dir = await getCurrentModsDir();
+    toast(t('folderImporting'));
+    const r = await window.wsl.importFiles(dir, ['jar']);
+    showImportResult(r);
+    if (r && r.imported && r.imported.length) loadMods();
+  } catch (e) {
+    toast(t('folderImportFail') + ': ' + (e && e.message ? e.message : e), 'error');
+  } finally {
+    importFilesBusy = false;
+  }
+}
+
+async function openModsFolder() {
+  const base = (await getCurrentGameDir()).replace(/\/+$/, '');
+  const dir = await getCurrentModsDir();
+  await openFolderBrowser(dir, { title: t('modManage'), importExts: ['jar'], afterImport: loadMods, modsMode: true, gameDir: base, modsDir: dir });
+}
+
+async function openResourceFolder() {
+  const base = (await getCurrentGameDir()).replace(/\/+$/, '');
+  const sub = currentDetailType === 'modpack' ? '' : subfolderForType(currentDetailType);
+  const dir = sub ? base + '/' + sub : base;
+  try { await window.wsl.ensureDir(dir); } catch {}
+  const isMod = sub === 'mods';
+  await openFolderBrowser(dir, { title: t('openFolder'), importExts: isMod ? ['jar'] : [], afterImport: isMod ? loadMods : null, modsMode: isMod, gameDir: base, modsDir: base + '/mods' });
+}
+
+async function openVersionFolder(id) {
+  if (!minecraftDir) { try { minecraftDir = await window.wsl.minecraftDir(); } catch {} }
+  const root = (minecraftDir || '').replace(/\/+$/, '');
+  const verDir = root + '/versions/' + id;
+  let gameDir = root;
+  try { if (await window.wsl.fileExists(verDir + '/wsl-pack.json')) gameDir = verDir; } catch {}
+  await openFolderBrowser(verDir, { title: id, gameDir: gameDir, modsDir: gameDir + '/mods' });
 }
 
 // ── Settings ──
@@ -1698,7 +1885,7 @@ async function showResourceDetail(projectId, forceSource) {
 
     <div class="ver-detail-actions">
       ${latestVer ? `<button class="btn btn-primary" onclick="downloadResource('${projectId}', '${latestVer.version_number}')"><svg width="14" height="14"><use href="#icon-download"/></svg> ${t('dlVersion')} (${escHtml(latestVer.version_number)})</button>` : (apiVer ? '<span class="dl-status">'+t('verNoRes')+'</span>' : '<span class="dl-status" style="color:var(--danger)">'+t('selVerFirst')+'</span>')}
-      <button class="btn btn-sm" onclick="window.wsl.openDir(minecraftDir+'/mods')"><svg width="12" height="12"><use href="#icon-folder"/></svg> ${t('openFolder')}</button>
+      <button class="btn btn-sm" onclick="openResourceFolder()"><svg width="12" height="12"><use href="#icon-folder"/></svg> ${t('openFolder')}</button>
     </div>
     <div style="font-size:12px;color:var(--text3);padding:4px 0">
       ${t('dlVersion')} <strong>${escHtml(selectedVer && selectedVer !== t('noVersions') ? baseGameVersion(selectedVer) : t('selVerFirst'))}</strong>

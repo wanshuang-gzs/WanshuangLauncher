@@ -20,7 +20,7 @@ import java.io.File;
 public final class Core {
 
     /** 兜底版本号；实际版本以 APK 清单 versionName 为准（attach 时读取，避免与构建版本不一致） */
-    public static String VERSION_NAME = "v1.3.5-android.6";
+    public static String VERSION_NAME = "v1.3.5-android.7";
 
     static Context ctx;
     static SharedPreferences prefs;
