@@ -1,0 +1,216 @@
+#
+# There is insufficient memory for the Java Runtime Environment to continue.
+# Native memory allocation (mmap) failed to map 402653184 bytes for G1 virtual space
+# Possible reasons:
+#   The system is out of physical RAM or swap space
+#   The process is running with CompressedOops enabled, and the Java Heap may be blocking the growth of the native heap
+# Possible solutions:
+#   Reduce memory load on the system
+#   Increase physical memory or swap space
+#   Check if swap backing store is full
+#   Decrease Java heap size (-Xmx/-Xms)
+#   Decrease number of Java threads
+#   Decrease Java thread stack sizes (-Xss)
+#   Set larger code cache with -XX:ReservedCodeCacheSize=
+#   JVM is running with Zero Based Compressed Oops mode in which the Java heap is
+#     placed in the first 32GB address space. The Java Heap base address is the
+#     maximum limit for the native heap growth. Please use -XX:HeapBaseMinAddress
+#     to set the Java Heap base and to place the Java Heap above 32GB virtual address.
+# This output file may be truncated or incomplete.
+#
+#  Out of Memory Error (os_windows.cpp:3532), pid=40508, tid=11592
+#
+# JRE version:  (17.0.2+8) (build )
+# Java VM: OpenJDK 64-Bit Server VM (17.0.2+8-86, mixed mode, sharing, tiered, compressed oops, compressed class ptrs, g1 gc, windows-amd64)
+# No core dump will be written. Minidumps are not enabled by default on client versions of Windows
+#
+
+---------------  S U M M A R Y ------------
+
+Command Line: d:\tmp-forge-check\forge-installer.jar --installClient d:\tmp-forge-check\run1
+
+Host: 13th Gen Intel(R) Core(TM) i7-13650HX, 20 cores, 23G,  Windows 11 , 64 bit Build 26100 (10.0.26100.10248)
+Time: Sat Dec 19 20:20:36 2026  Windows 11 , 64 bit Build 26100 (10.0.26100.10248) elapsed time: 0.479630 seconds (0d 0h 0m 0s)
+
+---------------  T H R E A D  ---------------
+
+Current thread (0x000002e4465a2230):  JavaThread "Unknown thread" [_thread_in_vm, id=11592, stack(0x000000e5a4c00000,0x000000e5a4d00000)]
+
+Stack: [0x000000e5a4c00000,0x000000e5a4d00000]
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)
+V  [jvm.dll+0x670baa]
+V  [jvm.dll+0x7cfcb4]
+V  [jvm.dll+0x7d145e]
+V  [jvm.dll+0x7d1ac3]
+V  [jvm.dll+0x242bc5]
+V  [jvm.dll+0x66dac9]
+V  [jvm.dll+0x662412]
+V  [jvm.dll+0x300c0b]
+V  [jvm.dll+0x3081a6]
+V  [jvm.dll+0x357d0e]
+V  [jvm.dll+0x357f3f]
+V  [jvm.dll+0x2d7ec8]
+V  [jvm.dll+0x2d8e34]
+V  [jvm.dll+0x7a18c1]
+V  [jvm.dll+0x365a91]
+V  [jvm.dll+0x780d2c]
+V  [jvm.dll+0x3e845f]
+V  [jvm.dll+0x3e9f01]
+C  [jli.dll+0x527b]
+C  [ucrtbase.dll+0x2cd30]
+C  [KERNEL32.DLL+0x2dda7]
+C  [ntdll.dll+0xc9c6c]
+
+
+---------------  P R O C E S S  ---------------
+
+Threads class SMR info:
+_java_thread_list=0x00007ffdb2ac9858, length=0, elements={
+}
+
+Java Threads: ( => current thread )
+
+Other Threads:
+  0x000002e4465fd2e0 GCTaskThread "GC Thread#0" [stack: 0x000000e5a4d00000,0x000000e5a4e00000] [id=39820]
+  0x000002e44660d520 ConcurrentGCThread "G1 Main Marker" [stack: 0x000000e5a4e00000,0x000000e5a4f00000] [id=26096]
+  0x000002e44660df30 ConcurrentGCThread "G1 Conc#0" [stack: 0x000000e5a4f00000,0x000000e5a5000000] [id=43912]
+
+[error occurred during error reporting (printing all threads), id 0xc0000005, EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ffdb23188a7]
+
+VM state: not at safepoint (not fully initialized)
+
+VM Mutex/Monitor currently owned by a thread:  ([mutex/lock_event])
+[0x000002e44659ddd0] Heap_lock - owner thread: 0x000002e4465a2230
+
+Heap address: 0x0000000683000000, size: 6096 MB, Compressed Oops mode: Zero based, Oop shift amount: 3
+
+CDS archive(s) mapped at: [0x0000000000000000-0x0000000000000000-0x0000000000000000), size 0, SharedBaseAddress: 0x0000000800000000, ArchiveRelocationMode: 0.
+Narrow klass base: 0x0000000000000000, Narrow klass shift: 0, Narrow klass range: 0x0
+
+GC Precious Log:
+<Empty>
+
+Heap:
+ garbage-first heap   total 0K, used 0K [0x0000000683000000, 0x0000000800000000)
+  region size 4096K, 0 young (0K), 0 survivors (0K)
+
+[error occurred during error reporting (printing heap information), id 0xc0000005, EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ffdb26f9f19]
+
+GC Heap History (0 events):
+No events
+
+Deoptimization events (0 events):
+No events
+
+Classes unloaded (0 events):
+No events
+
+Classes redefined (0 events):
+No events
+
+Internal exceptions (0 events):
+No events
+
+VM Operations (0 events):
+No events
+
+Events (1 events):
+Event: 0.053 Loaded shared library D:\jdk17\bin\java.dll
+
+
+Dynamic libraries:
+0x00007ff652660000 - 0x00007ff65266e000 	D:\jdk17\bin\java.exe
+0x00007fff50ed0000 - 0x00007fff5113c000 	C:\Windows\SYSTEM32\ntdll.dll
+0x00007fff4f190000 - 0x00007fff4f25b000 	C:\Windows\System32\KERNEL32.DLL
+0x00007fff4e760000 - 0x00007fff4eb67000 	C:\Windows\System32\KERNELBASE.dll
+0x00007fff4e1b0000 - 0x00007fff4e2fc000 	C:\Windows\System32\ucrtbase.dll
+0x00007fff14790000 - 0x00007fff147aa000 	D:\jdk17\bin\VCRUNTIME140.dll
+0x00007fff14770000 - 0x00007fff14788000 	D:\jdk17\bin\jli.dll
+0x00007fff509e0000 - 0x00007fff50bbf000 	C:\Windows\System32\USER32.dll
+0x00007fff4e180000 - 0x00007fff4e1a7000 	C:\Windows\System32\win32u.dll
+0x00007fff22d90000 - 0x00007fff23021000 	C:\Windows\WinSxS\amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0.26100.10248_none_ea67dd6de0a52d58\COMCTL32.dll
+0x00007fff4f880000 - 0x00007fff4f8ab000 	C:\Windows\System32\GDI32.dll
+0x00007fff4edb0000 - 0x00007fff4ee59000 	C:\Windows\System32\msvcrt.dll
+0x00007fff4e050000 - 0x00007fff4e179000 	C:\Windows\System32\gdi32full.dll
+0x00007fff4e310000 - 0x00007fff4e3b3000 	C:\Windows\System32\msvcp_win.dll
+0x00007fff4ec40000 - 0x00007fff4ec71000 	C:\Windows\System32\IMM32.DLL
+0x00007fff486f0000 - 0x00007fff486fc000 	D:\jdk17\bin\vcruntime140_1.dll
+0x00007ffe3b7f0000 - 0x00007ffe3b87d000 	D:\jdk17\bin\msvcp140.dll
+0x00007ffdb2030000 - 0x00007ffdb2bf1000 	D:\jdk17\bin\server\jvm.dll
+0x00007fff50bd0000 - 0x00007fff50c8c000 	C:\Windows\System32\ADVAPI32.dll
+0x00007fff4fc20000 - 0x00007fff4fcc8000 	C:\Windows\System32\sechost.dll
+0x00007fff4fa70000 - 0x00007fff4fb88000 	C:\Windows\System32\RPCRT4.dll
+0x00007fff4eda0000 - 0x00007fff4eda8000 	C:\Windows\System32\PSAPI.DLL
+0x00007fff3bde0000 - 0x00007fff3be16000 	C:\Windows\SYSTEM32\WINMM.dll
+0x00007fff45bb0000 - 0x00007fff45bbb000 	C:\Windows\SYSTEM32\VERSION.dll
+0x00007fff24fe0000 - 0x00007fff24fea000 	C:\Windows\SYSTEM32\WSOCK32.dll
+0x00007fff4ed10000 - 0x00007fff4ed90000 	C:\Windows\System32\WS2_32.dll
+0x00007fff4cce0000 - 0x00007fff4ccfb000 	C:\Windows\SYSTEM32\kernel.appcore.dll
+0x00007fff1ed40000 - 0x00007fff1ed4a000 	D:\jdk17\bin\jimage.dll
+0x00007fff4b240000 - 0x00007fff4b48c000 	C:\Windows\SYSTEM32\DBGHELP.DLL
+0x00007fff4f4d0000 - 0x00007fff4f875000 	C:\Windows\System32\combase.dll
+0x00007fff4f0b0000 - 0x00007fff4f18a000 	C:\Windows\System32\OLEAUT32.dll
+0x00007fff33000000 - 0x00007fff3303b000 	C:\Windows\SYSTEM32\dbgcore.DLL
+0x00007fff4e550000 - 0x00007fff4e5fc000 	C:\Windows\System32\bcryptPrimitives.dll
+0x00007ffe49c10000 - 0x00007ffe49c35000 	D:\jdk17\bin\java.dll
+
+dbghelp: loaded successfully - version: 4.0.5 - missing functions: none
+symbol engine: initialized successfully - sym options: 0x614 - pdb path: .;D:\jdk17\bin;C:\Windows\SYSTEM32;C:\Windows\WinSxS\amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0.26100.10248_none_ea67dd6de0a52d58;D:\jdk17\bin\server
+
+VM Arguments:
+java_command: d:\tmp-forge-check\forge-installer.jar --installClient d:\tmp-forge-check\run1
+java_class_path (initial): d:\tmp-forge-check\forge-installer.jar
+Launcher Type: SUN_STANDARD
+
+[Global flags]
+     intx CICompilerCount                          = 12                                        {product} {ergonomic}
+     uint ConcGCThreads                            = 4                                         {product} {ergonomic}
+     uint G1ConcRefinementThreads                  = 15                                        {product} {ergonomic}
+   size_t G1HeapRegionSize                         = 4194304                                   {product} {ergonomic}
+    uintx GCDrainStackTargetSize                   = 64                                        {product} {ergonomic}
+   size_t InitialHeapSize                          = 402653184                                 {product} {ergonomic}
+   size_t MarkStackSize                            = 4194304                                   {product} {ergonomic}
+   size_t MaxHeapSize                              = 6392119296                                {product} {ergonomic}
+   size_t MinHeapDeltaBytes                        = 4194304                                   {product} {ergonomic}
+   size_t MinHeapSize                              = 8388608                                   {product} {ergonomic}
+    uintx NonNMethodCodeHeapSize                   = 7602480                                {pd product} {ergonomic}
+    uintx NonProfiledCodeHeapSize                  = 122027880                              {pd product} {ergonomic}
+    uintx ProfiledCodeHeapSize                     = 122027880                              {pd product} {ergonomic}
+    uintx ReservedCodeCacheSize                    = 251658240                              {pd product} {ergonomic}
+     bool SegmentedCodeCache                       = true                                      {product} {ergonomic}
+   size_t SoftMaxHeapSize                          = 6392119296                             {manageable} {ergonomic}
+     bool UseCompressedClassPointers               = true                           {product lp64_product} {ergonomic}
+     bool UseCompressedOops                        = true                           {product lp64_product} {ergonomic}
+     bool UseG1GC                                  = true                                      {product} {ergonomic}
+     bool UseLargePagesIndividualAllocation        = false                                  {pd product} {ergonomic}
+
+Logging:
+Log output configuration:
+ #0: stdout all=warning uptime,level,tags
+ #1: stderr all=off uptime,level,tags
+
+Environment Variables:
+PATH=c:\Users\Admin（无密码）\AppData\Local\Programs\Trae CN\resources\app\modules\ai-agent\bin;\\?\C:\Users\Admin（无密码）\.trae-cn\plugins\trae-remote-official\lark\1.0.10\bin;\\?\C:\Users\Admin（无密码）\.trae-cn\plugins\trae-remote-official\wecom\1.1.2\bin;C:\Program Files (x86)\VMware\VMware Workstation\bin\;C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.4\bin;C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.4\libnvvp;C:\Program Files\Common Files\Oracle\Java\javapath;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\;C:\Windows\System32\OpenSSH\;C:\Program Files\dotnet\;C:\Program Files\nodejs\;C:\Program Files\Git\cmd;C:\Program Files\GitHub CLI\;D:\Program Files (x86)\Tencent\微信web开发者工具;C:\Program Files\NVIDIA Corporation\Nsight Compute 2024.1.0\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;D:\Program Files\lceda-pro;C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\;C:\Users\Admin（无密码）\.mimocode\bin;C:\U;ers\Admin（无密码）\.local\bin;ers\Admin（无密码）\.cargo\bin;ers\Admin（无密码）\AppData\Roaming\Tencent\Marvis\User\oAN1i2d0pjrH1_P3raOrFM94WURI\workspace\conv_19f370ca6f1_a9720e418190\temp\bin;ers\Admin（无密码）\AppData\Local\Microsoft\WindowsApps;ers\Admin（无密码）\AppData\Local\Python\bin;ers\Admin（无密码）\AppData\Roaming\npm;D:\U;ers\Admin（无密码）\AppData\Local\Programs\QoderCN\bin;ers\Admin（无密码）\AppData\Local\aliyun-cli;ers\Admin（无密码）\AppData\Local\Programs\Microsoft VS Code\bin;ers\Admin（无密码）\AppData\Local\Programs\Qoder CN IDE\bin;C:\Users\Admin（无密码）\AppData\Local\Programs\Microsoft VS Code\bin;c:\Users\Admin（无密码）\AppData\Local\Programs\Trae CN\resources\app\node_modules\@vscode\ripgrep\bin
+USERNAME=Admin（无密码）
+OS=Windows_NT
+PROCESSOR_IDENTIFIER=Intel64 Family 6 Model 183 Stepping 1, GenuineIntel
+
+
+
+---------------  S Y S T E M  ---------------
+
+OS:
+ Windows 11 , 64 bit Build 26100 (10.0.26100.10248)
+OS uptime: 0 days 6:04 hours
+Hyper-V role detected
+
+CPU: total 20 (initial active 20) (10 cores per cpu, 2 threads per core) family 6 model 183 stepping 1 microcode 0x122, cx8, cmov, fxsr, ht, mmx, 3dnowpref, sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, lzcnt, tsc, tscinvbit, avx, avx2, aes, erms, clmul, bmi1, bmi2, adx, sha, fma, vzeroupper, clflush, clflushopt, clwb, hv
+
+Memory: 4k page, system-wide physical 24372M (6626M free)
+TotalPageFile size 32564M (AvailPageFile size 184M)
+current process WorkingSet (physical memory assigned to process): 13M, peak: 13M
+current process commit charge ("private bytes"): 75M, peak: 459M
+
+vm_info: OpenJDK 64-Bit Server VM (17.0.2+8-86) for windows-amd64 JRE (17.0.2+8-86), built on Dec  7 2021 21:49:10 by "mach5one" with MS VC++ 16.8 / 16.9 (VS2019)
+
+END.
