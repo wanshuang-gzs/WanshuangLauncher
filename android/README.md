@@ -1,40 +1,41 @@
 # 晚霜启动器 Android 版
 
-本目录存放套壳安卓版的源码与构建脚本。当前发布线对应 `v1.3.5-android.6`，包名保持底包 `com.movtery.zalithlauncher.v2`，功能层源码包名为 `com.wanshuang.launcher`。
+本目录存放万双自研内核的安卓版源码与构建脚本。包名 `com.wanshuang.launcher`，
+不再依赖 ZalithLauncher2 底包（无 apktool 重打包、无 Zalith dex/smali/VMActivity）。
 
 ## 目录结构
 
 - `app/src/main/java/com/wanshuang/launcher/`：启动器功能层 Java 源码（下载、版本、加载器、资源中心、整合包导入、账号与联机等）。
-- `app/src/main/java/com/movtery/...`、`org/lwjgl/...`、`com/bytedance/...`、`oracle/dalvik/...`：与原生库 JNI 签名对应的桥接桩类。
+- `app/src/main/java/com/wanshuang/runtime/`：自研启动内核的运行层（JRE 解包、native 环境、JVM 拉起、游戏 Surface/触摸控件）。
+- `app/src/main/java/net/kdt/pojavlaunch/...`、`com/oracle/dalvik/...`、`org/lwjgl/glfw/...`、`net/burningtnt/terracotta/...`：与开源运行层（PojavExec）JNI 签名对应的桥接类。
+- `app/src/main/assets/components/`：内置 JRE（8/17/21）、LWJGL 类库与 log4j 配置。
+- `app/src/main/jniLibs/`：开源运行时原生库（gl4es、LWJGL、OpenAL、pojavexec、terracotta 等，arm64-v8a）。
 - `app/src/main/assets/ui/`：WebView 横屏界面与毛玻璃样式。
-- `app/src/main/res/`：应用图标、主题、网络安全配置。
-- `app/libs/xz-1.10-android.jar`：构建脚本解包进 DEX 的压缩库。
-- `build-shell.sh`：在本地工具链中编译功能层、追加 `classes4.dex`、对齐并签名 APK。
+- `app/libs/xz-1.10-android.jar`：tar.xz 解压库。
+- `build-shell.sh`：本地 Gradle 离线构建脚本（编译 → 打包 → 签名）。
 
 ## 不入库的本地内容
 
 以下文件属于密钥、预编译二进制或本地构建产物，已在仓库根目录 `.gitignore` 中排除：
 
 - `android/keystore/`：签名密钥文件，禁止提交。
-- `android/app/libs-arm64/`：预打包原生 `.so`。
-- `app/src/main/assets/jre/`、`lwjgl/`、`probe/`：内置运行时与探测类。
-- `android/build/`、`*.apk`、`*.idsig`：历史安装包和临时构建产物。
-- `.work/`：apktool 解包底包、重建 APK 的临时目录。
+- `android/build/`、`*.apk`、`*.idsig`：构建产物。
+- `android/local.properties`：本地 SDK 路径。
 
 ## 本地构建前提
 
-1. 准备 Android SDK Platform/Build Tools 34.0.0、JDK 17、apktool 与 `d8/zipalign/apksigner`。
-2. 将 ZalithLauncher2 2.8.2 底包解包到仓库根目录 `.work/zdec`，并放入本地签名密钥 `android/keystore/wanshuang.jks`。
-3. 通过环境变量传入密钥口令，不要把口令写进脚本：
+1. 准备 Android SDK（platforms android-34、build-tools 34.0.0）、JDK 17、Gradle 8.9。
+2. 放入本地签名密钥 `android/keystore/wanshuang.jks`，通过环境变量传口令（不写进脚本）：
 
 ```bash
 export WSL_KEYSTORE_PASS='<本地签名密钥口令>'
 cd android
-./build-shell.sh
+./build-shell.sh          # 正式签名 APK（缺口令时回退 debug 签名）
+./build-shell.sh debug    # 调试 APK
 ```
 
 ## 说明
 
-- 横屏左侧导航 + 右侧内容、毛玻璃卡片样式和既有启动流程保持不变。
-- 内置 Java 运行时、LWJGL 原生库与底包 DEX 属于预编译组件，不在本源码目录内重新编译。
-- GitHub Release 中的 APK 为独立构建产物；源码以本目录为准。
+- 启动链路：`Launch → Shell（组装 LaunchRequest）→ GameActivity(:game 进程) → GameLauncher → libpojavexec.so 进程内 JVM`。
+- 渲染阶段统一走 gl4es（`POJAV_RENDERER=opengles3`），MobileGlues/zink 等后端在后续阶段接入。
+- `libpojavexec.so` 为过渡期 JVM 宿主，后续由自研 `libwslcore.so` 替换。

@@ -248,23 +248,8 @@ public final class Loaders {
             public void log(String msg) { rp.log(msg); }
         }, 15L * 60L * 1000L);
         if (code == WslJvm.ERR_NOT_STARTED) {
-            rp.log("独立 JVM 宿主不可用，回退到内核 :jvm 服务");
-            String cache = Core.ctx.getCacheDir().getAbsolutePath();
-            String args = "-Djava.io.tmpdir=\"" + cache + "\""
-                    + " -Dfile.encoding=UTF-8 -Duser.language=en -Duser.country=US"
-                    + " -jar \"" + installer.getAbsolutePath() + "\""
-                    + " --installClient \"" + Core.mcDir().getAbsolutePath() + "\""
-                    + (mirror.isEmpty() ? "" : " --mirror \"" + mirror + "\"");
-            code = InstallerJvm.run(javaPath, args, new InstallerJvm.Log() {
-                public void log(String msg) { rp.log(msg); }
-            }, 15L * 60L * 1000L);
-            if (code == InstallerJvm.ERR_NOT_STARTED) {
-                rp.log("内核 JVM 服务也不可用，回退到系统子进程方式");
-                return runInstallerExec(javaPath, installer, rp);
-            }
-            if (code == InstallerJvm.ERR_TIMEOUT) return -4;
-            if (code == InstallerJvm.ERR_NO_CODE) return 0;
-            return code;
+            rp.log("独立 JVM 宿主不可用，回退到系统子进程方式");
+            return runInstallerExec(javaPath, installer, rp);
         }
         if (code == WslJvm.ERR_TIMEOUT) return -4;
         if (code == WslJvm.ERR_NO_CODE) return 0;

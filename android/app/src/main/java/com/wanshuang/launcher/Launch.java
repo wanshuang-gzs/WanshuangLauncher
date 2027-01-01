@@ -3,21 +3,46 @@ package com.wanshuang.launcher;
 import org.json.JSONObject;
 
 /**
- * 套壳版启动入口：保留原有前端调用约定（cfg 字段不变），
- * 实际 JVM 启动交给 ZalithLauncher2 2.8.2 内核（见 Shell / VMActivity）。
+ * 启动入口：保留原有前端调用约定（cfg 字段不变）。
+ * 实际启动由自研内核（Shell → LaunchRequest → GameActivity :game 进程）完成。
  */
 public final class Launch {
 
+    /** 游戏退出广播，GameActivity 退出时发送，MainActivity 注册接收后恢复按钮状态。 */
+    public static final String ACTION_GAME_EXITED = GameActivity.ACTION_GAME_EXITED;
+
     private static volatile boolean launching = false;
+    private static volatile boolean running = false;
 
     private Launch() {}
 
+    /** 游戏是否在运行（拉起 :game 后为 true，收到 GAME_EXITED 广播后为 false）。 */
     static boolean isRunning() {
-        return false;
+        return running;
+    }
+
+    /** Shell.launch 成功拉起 GameActivity 后调用。 */
+    static void markRunning() {
+        running = true;
+    }
+
+    /** GameActivity 退出（或收到退出广播）时回调。 */
+    static void onGameExit(int code, boolean crashed) {
+        running = false;
+        try {
+            Core.log(crashed
+                    ? "游戏异常退出（退出码 " + code + "），可在日志面板查看详情"
+                    : "游戏进程已结束（退出码 " + code + "）");
+        } catch (Throwable ignored) {}
+    }
+
+    static void kill() {
+        // 游戏运行在独立 :game 进程的 GameActivity 中，主界面进程不需要也不应该杀它；
+        // 用户在游戏内点「结束游戏」即可退出。
     }
 
     /**
-     * 在交给 Zalith 内核之前拦截残缺实例。
+     * 在交给启动内核之前拦截残缺实例。
      * 这类问题继续启动只会在底层拼 classpath / 补库时以混淆堆栈崩溃，用户无法判断原因。
      */
     private static void validateLaunchable(String versionId, JSONObject rawMeta, JSONObject meta) throws Exception {
@@ -50,7 +75,10 @@ public final class Launch {
         if (libraries != null) {
             for (int i = 0; i < libraries.length(); i++) {
                 JSONObject lib = libraries.optJSONObject(i);
-                if (lib == null || !Versions.ruleMatches(lib) || Versions.isNative(lib)) continue;
+                if (lib == null || !LaunchArguments.rulesAllowed(lib.optJSONArray("rules"))
+                        || Versions.isNative(lib)) continue;
+                String name = lib.optString("name", "");
+                if (name.startsWith("org.lwjgl")) continue; // 运行层自带适配 Android 的 LWJGL
                 java.io.File path = Versions.libraryPath(lib);
                 if (path != null && (!path.isFile() || path.length() == 0)) {
                     missing.add(lib.optString("name", path.getName()));
@@ -66,10 +94,6 @@ public final class Launch {
             throw new Exception("缺少 " + missing.size() + " 个运行库（" + examples + (missing.size() > 3 ? "…" : "") +
                     "）。请重新安装版本或重试导入整合包；已阻止进入游戏后崩溃。");
         }
-    }
-
-    static void kill() {
-        // 游戏运行在独立 :game 进程的 VMActivity 中，主界面进程不需要也不应该杀它
     }
 
     static JSONObject start(JSONObject cfg) {

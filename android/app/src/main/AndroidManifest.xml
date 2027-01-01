@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <queries>
         <intent>
@@ -44,14 +48,54 @@
             </intent-filter>
         </activity>
 
+        <!-- 游戏进程：HotSpot 同进程只能创建一次 JVM，游戏必须独立进程 -->
         <activity
             android:name=".GameActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false"
             android:hardwareAccelerated="true"
             android:launchMode="singleTask"
+            android:process=":game"
+            android:resizeableActivity="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/GameTheme" />
+
+        <!-- 加载器安装器用的进程内 JVM 宿主 -->
+        <service
+            android:name=".WslJvmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":wsljvm">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="jvm" />
+        </service>
+
+        <!-- 陶瓦联机 VPN 通道 -->
+        <service
+            android:name=".WslTerracottaVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn" />
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
+        <!-- 各进程崩溃记录（Provider 在每个进程都会实例化，借此给 :game 也装上兜底） -->
+        <provider
+            android:name=".WslGameProcessProbe"
+            android:authorities="${applicationId}.crashprobe"
+            android:exported="false" />
+
+        <activity
+            android:name=".WslCrashActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
 
         <provider
             android:name=".ApkProvider"

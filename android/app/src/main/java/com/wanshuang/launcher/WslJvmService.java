@@ -97,11 +97,10 @@ public final class WslJvmService extends Service {
             log.createNewFile();
         } catch (Throwable ignored) {}
 
-        // 1) 把本进程的 stdout + stderr 重定向进日志文件（底包 LoggerBridge 用 dup2 实现）
+        // 1) 把本进程的 stdout + stderr 重定向进日志文件（开源运行层 Logger.begin 用 dup2 实现）
         boolean redirect = false;
         try {
-            Class<?> lb = Class.forName("com.movtery.zalithlauncher.bridge.LoggerBridge");
-            lb.getMethod("start", String.class).invoke(null, log.getAbsolutePath());
+            net.kdt.pojavlaunch.Logger.begin(log.getAbsolutePath());
             redirect = true;
             redirected = true;
         } catch (Throwable t) {
@@ -134,22 +133,22 @@ public final class WslJvmService extends Service {
             return;
         }
 
-        Class<?> zb;
+        // 3) native 环境变量（与游戏进程同一套约定：TMPDIR/HOME/JAVA_HOME/POJAV_NATIVEDIR 等）
         try {
-            zb = Class.forName("com.movtery.zalithlauncher.bridge.ZLBridge");
+            com.wanshuang.runtime.NativeEnv.setup(Core.ctx, home, new File(mcPath),
+                    Core.ctx.getCacheDir(), 1, 1);
+            out("[1b] native 环境变量已设置");
         } catch (Throwable t) {
-            out("找不到 ZLBridge: " + t);
-            writeMark(-1005);
-            return;
+            out("[1b] 环境变量设置失败: " + t);
         }
 
-        // 3) LD 搜索路径
+        // 4) LD 搜索路径
         String ld = buildLdPath(home);
         String first = ld.split(":")[0];
         File jvmSo = new File(new File(libDir(home), "server").isDirectory()
                 ? new File(libDir(home), "server") : new File(libDir(home), "client"), "libjvm.so");
         try {
-            zb.getMethod("setLdLibraryPath", String.class).invoke(null, ld);
+            net.kdt.pojavlaunch.utils.JREUtils.setLdLibraryPath(ld);
             out("[2/6] LD_LIBRARY_PATH = " + ld);
             out("[2/6] libjvm.so = " + jvmSo.getAbsolutePath()
                     + "，LD 首段与 libjvm 目录"
@@ -159,7 +158,7 @@ public final class WslJvmService extends Service {
             out("[2/6] 设置 LD 路径失败: " + t);
         }
 
-        // 4) dlopen JRE 核心库
+        // 5) dlopen JRE 核心库
         List<String> libs = coreLibs(home);
         int ok = 0;
         for (String so : libs) {
@@ -168,7 +167,7 @@ public final class WslJvmService extends Service {
                 continue;
             }
             try {
-                zb.getMethod("dlopen", String.class).invoke(null, so);
+                net.kdt.pojavlaunch.utils.JREUtils.dlopen(so);
                 ok++;
             } catch (Throwable t) {
                 out("      dlopen 失败 " + so + " -> " + rootMessage(t));
@@ -176,15 +175,15 @@ public final class WslJvmService extends Service {
         }
         out("[3/6] dlopen 完成，成功 " + ok + "/" + libs.size());
 
-        // 5) 切换工作目录
+        // 6) 切换工作目录
         try {
-            zb.getMethod("chdir", String.class).invoke(null, mcPath);
+            net.kdt.pojavlaunch.utils.JREUtils.chdir(mcPath);
             out("[4/6] chdir -> " + mcPath);
         } catch (Throwable t) {
             out("[4/6] chdir 失败: " + t);
         }
 
-        // 6) 启动 JVM
+        // 7) 启动 JVM
         List<String> argv = buildArgs(javaPath, home, jarPath, mcPath, mirror);
         for (String a : argv) out("      arg: " + a);
         out("[5/6] 即将调用 JLI_Launch —— 如果本文件在此行之后再也没有新内容，"
@@ -192,10 +191,7 @@ public final class WslJvmService extends Service {
         flush();
         int code;
         try {
-            Object r = Class.forName("com.oracle.dalvik.VMLauncher")
-                    .getMethod("launchJVM", String[].class)
-                    .invoke(null, (Object) argv.toArray(new String[0]));
-            code = r instanceof Integer ? (Integer) r : 0;
+            code = com.oracle.dalvik.VMLauncher.launchJVM(argv.toArray(new String[0]));
         } catch (Throwable t) {
             out("[6/6] launchJVM 抛异常: " + rootMessage(t));
             code = -1006;
@@ -256,7 +252,8 @@ public final class WslJvmService extends Service {
     private static List<String> buildArgs(String javaPath, File home, String jarPath, String mcPath, String mirror) {
         String cache = Core.ctx.getCacheDir().getAbsolutePath();
         List<String> a = new ArrayList<String>();
-        a.add(javaPath);
+        // 进程内 JVM 不会 exec argv[0]，与开源运行层保持一致传 "java"
+        a.add("java");
         a.add("-Djava.home=" + home.getAbsolutePath());
         a.add("-Djava.io.tmpdir=" + cache);
         a.add("-Duser.home=" + Shell.externalRoot().getAbsolutePath());

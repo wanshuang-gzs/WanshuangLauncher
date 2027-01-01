@@ -8,8 +8,8 @@
   'use strict';
 
   var NOTE_SETTINGS =
-    '<div class="dot"></div><div><b>安卓版说明</b>：游戏目录在 <code>Android/data/com.movtery.zalithlauncher.v2/files/.minecraft</code>；' +
-    'Java 运行时（8/17/21/25）已内置，首次启动对应版本会自动解压。性能与操控可在下方自定义渲染器、渲染分辨率、' +
+    '<div class="dot"></div><div><b>安卓版说明</b>：游戏目录在 <code>Android/data/com.wanshuang.launcher/files/.minecraft</code>；' +
+    'Java 运行时（8/17/21）已内置，首次启动对应版本会自动解压。性能与操控可在下方自定义渲染器、渲染分辨率、' +
     '摇杆大小、前进锁定距离与死区。陶瓦联机、自建中继联机、CurseForge 资源、翻译与皮肤模组预装已支持；' +
     '智能助手支持自填 API Key，可用于模组翻译、崩溃分析与资源查找；音乐、IM 仍为 PC 版功能。</div>';
 

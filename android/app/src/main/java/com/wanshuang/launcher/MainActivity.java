@@ -1,6 +1,7 @@
 package com.wanshuang.launcher;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
@@ -53,6 +54,14 @@ public class MainActivity extends Activity {
     private volatile CountDownLatch loginLatch;
     private volatile String loginCode;
     private volatile String loginError;
+
+    /** GameActivity 退出（结束游戏/崩溃/正常退出）时广播，收到后复位运行状态。 */
+    private final android.content.BroadcastReceiver gameExitReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            Launch.onGameExit(0, false);
+        }
+    };
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -141,6 +150,18 @@ public class MainActivity extends Activity {
 
         Core.setWebView(web);
         web.loadUrl(UI_URL);
+
+        // 游戏退出广播：恢复“启动游戏”按钮状态
+        try {
+            android.content.IntentFilter filter = new android.content.IntentFilter(Launch.ACTION_GAME_EXITED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(gameExitReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(gameExitReceiver, filter);
+            }
+        } catch (Throwable t) {
+            Core.log("注册游戏退出广播失败: " + t);
+        }
 
         if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT <= 29) {
             if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -468,6 +489,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { unregisterReceiver(gameExitReceiver); } catch (Throwable ignored) {}
         TerracottaBridge.attachActivity(null);
         Launch.kill();
         if (web != null) {

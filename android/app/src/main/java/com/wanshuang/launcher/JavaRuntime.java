@@ -5,25 +5,25 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.List;
 
 /**
- * Java 运行时（套壳版）：直接复用 ZalithLauncher2 APK 内置的
- * Internal-8 / Internal-17 / Internal-21 / Internal-25 四个 arm64 JRE。
- * 需要时由 Shell 从 assets/runtimes/jre-X 释放到内置 games/runtimes 目录。
+ * Java 运行时：使用内置的 Android 版 OpenJDK（jre8 / jre17 / jre21），
+ * 需要时由 Shell → JreInstaller 从 assets/components 解包到内部 runtimes 目录。
+ * 自定义运行时导入为 Custom-xxx 目录。
  */
 public final class JavaRuntime {
 
-    static final String[] BUILTIN_MAJORS = {"8", "17", "21", "25"};
-    static final String[] BUILTIN_NAMES = {"Internal-8", "Internal-17", "Internal-21", "Internal-25"};
+    static final String[] BUILTIN_MAJORS = {"8", "17", "21"};
+    static final String[] BUILTIN_NAMES = {"jre8", "jre17", "jre21"};
 
     private JavaRuntime() {}
 
     interface Reporter { void report(int pct, String message); }
 
-    /** 列出全部可用运行时：4 个内置（即使尚未解压也显示，避免前端误报缺 Java）+ 已导入的自定义运行时。 */
+    /** 列出全部可用运行时：3 个内置（即使尚未解压也显示，避免前端误报缺 Java）+ 已导入的自定义运行时。 */
     static JSONArray detectAll() {
         JSONArray out = new JSONArray();
         List<String> seen = new ArrayList<>();
@@ -45,7 +45,7 @@ public final class JavaRuntime {
             if (dirs != null) {
                 for (File d : dirs) {
                     if (!d.isDirectory()) continue;
-                    if (d.getName().startsWith("Internal-")) continue;
+                    if (d.getName().startsWith("jre")) continue;
                     File java = new File(d, "bin/java");
                     if (!java.isFile()) continue;
                     String path = java.getAbsolutePath();
@@ -70,12 +70,13 @@ public final class JavaRuntime {
 
     static String probeMajor(String javaPath) {
         if (javaPath == null || javaPath.isEmpty()) return null;
+        // 内置运行时按目录名识别（Android 10+ 无法 exec bin/java，不做子进程探测）
         String name = Shell.runtimeNameFromPath(javaPath);
-        if (name != null && name.startsWith("Internal-")) {
-            return name.substring("Internal-".length());
-        }
+        if ("jre8".equals(name)) return "8";
+        if ("jre17".equals(name)) return "17";
+        if ("jre21".equals(name)) return "21";
         try {
-            // 先读 release 文件（不执行子进程），失败再尝试 java -version
+            // 自定义运行时：先读 release 文件（不执行子进程）
             File java = new File(javaPath);
             File release = new File(java.getParentFile().getParentFile(), "release");
             if (release.isFile()) {
@@ -87,26 +88,6 @@ public final class JavaRuntime {
                     if (first == 1 && m.group(2) != null) return m.group(2);
                     return String.valueOf(first);
                 }
-            }
-            ProcessBuilder pb = new ProcessBuilder(Shell.javaCommand(javaPath, "-version"));
-            String ld = Shell.javaLdPath(javaPath);
-            if (!ld.isEmpty()) pb.environment().put("LD_LIBRARY_PATH", ld);
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            StringBuilder sb = new StringBuilder();
-            try (java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(p.getInputStream()))) {
-                String line;
-                int guard = 0;
-                while ((line = r.readLine()) != null && guard++ < 20) sb.append(line).append('\n');
-            }
-            p.waitFor();
-            Matcher m = Pattern
-                    .compile("version \"(\\d+)(?:\\.(\\d+))?\"").matcher(sb.toString());
-            if (m.find()) {
-                int first = Integer.parseInt(m.group(1));
-                if (first == 1 && m.group(2) != null) return m.group(2);
-                return String.valueOf(first);
             }
         } catch (Throwable ignored) {}
         return null;
@@ -171,12 +152,13 @@ public final class JavaRuntime {
     static JSONObject install(int major, Reporter rp) {
         try {
             if (major <= 0) major = 17;
+            if (major > 21) major = 21;
             String name = Shell.pickRuntimeName(major);
             File java = new File(Shell.runtimePath(name));
-            boolean wasReady = java.isFile() && new File(java.getParentFile().getParentFile(), "release").isFile();
+            boolean wasReady = java.isFile();
             String path = Shell.ensureRuntimeByName(name, rp);
             int actual = majorOf(path);
-            if (actual <= 0) actual = Integer.parseInt(name.substring("Internal-".length()));
+            if (actual <= 0) actual = major;
             Core.put("javaPath", path);
             return successResult(path, actual, wasReady);
         } catch (Throwable t) {
@@ -185,14 +167,14 @@ public final class JavaRuntime {
     }
 
     static JSONObject installFromAsset(String name, int major, Reporter rp) {
-        // 旧接口：asset:jre21 → 内置 Internal-21
+        // 旧接口：asset:jre21 → 内置 jre21
         if (name != null && name.startsWith("jre")) {
             try { major = Integer.parseInt(name.substring(3)); } catch (Throwable ignored) {}
         }
         return install(major, rp);
     }
 
-    /** 从 URL 下载自定义 JRE 包并释放到 Zalith runtimes 目录（Custom-xxx）。 */
+    /** 从 URL 下载自定义 JRE 包并释放到 runtimes 目录（Custom-xxx）。 */
     static JSONObject installFromUrl(String url, int major, Reporter rp) {
         File archive = null;
         try {
@@ -212,7 +194,7 @@ public final class JavaRuntime {
         }
     }
 
-    /** 导入外部 JRE 压缩包：解到内置 games/runtimes/Custom-xxx（可执行目录）。 */
+    /** 导入外部 JRE 压缩包：解到内置 runtimes/Custom-xxx（可执行目录）。 */
     static JSONObject importArchive(File archive, Reporter rp) {
         try {
             if (archive == null || !archive.isFile()) throw new Exception("找不到运行时压缩包");
@@ -264,7 +246,7 @@ public final class JavaRuntime {
                 }
             }
         } catch (Throwable ignored) {}
-        return errorResult("应用专属 Download 目录里没有找到 JRE 压缩包（套壳版已内置 Java 8/17/21/25，一般无需手动导入）");
+        return errorResult("应用专属 Download 目录里没有找到 JRE 压缩包（本版本已内置 Java 8/17/21，一般无需手动导入）");
     }
 
     private static File findJavaBinary(File root) {

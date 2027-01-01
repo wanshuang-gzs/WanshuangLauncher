@@ -1,24 +1,26 @@
 package com.wanshuang.launcher;
 
-import org.json.JSONArray;
+import android.content.Context;
+import android.content.Intent;
+import android.net.VpnService;
+import android.net.wifi.WifiManager;
+import android.os.ParcelFileDescriptor;
+
+import net.burningtnt.terracotta.TerracottaAndroidAPI;
+
 import org.json.JSONObject;
 
-import java.io.File;
 import java.lang.ref.WeakReference;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 陶瓦联机（Terracotta）安卓直连桥。
- * 复用 Zalith APK 内置的 libterracotta.so + net.burningtnt.terracotta.TerracottaAndroidAPI，
- * 通过反射适配 R8 混淆后的回调/VPN 请求对象。
+ * 直接调用开源的 net.burningtnt.terracotta.TerracottaAndroidAPI（libterracotta.so），
+ * VPN 请求通过自有的 WslTerracottaVpnService 建立。
+ *
+ * native 层在同一进程内只能初始化一次（initialize 不可重复调用），
+ * 因此断开后需要重新开始扫描/加入时，只重启 VPN 服务而不重新初始化 native。
  */
 final class TerracottaBridge {
-    private TerracottaBridge() {}
 
     private static final Object INIT_LOCK = new Object();
     private static final Object START_LOCK = new Object();
@@ -27,7 +29,6 @@ final class TerracottaBridge {
     private static volatile String initError = "";
     private static volatile boolean polling = false;
 
-    private static volatile String state = "idle";
     private static volatile String rawState = "waiting";
     private static volatile String room = "";
     private static volatile String url = "";
@@ -36,111 +37,57 @@ final class TerracottaBridge {
     private static volatile long epoch = 0;
     private static volatile WeakReference<MainActivity> activityRef;
 
+    private static volatile ParcelFileDescriptor vpnFd;
+    private static volatile WifiManager.MulticastLock multicastLock;
+
     private static String lastEmitted = "";
+
+    private TerracottaBridge() {}
 
     static void attachActivity(MainActivity act) {
         activityRef = act == null ? null : new WeakReference<>(act);
     }
 
-    private static Methods api() throws Exception {
-        Class<?> c = Class.forName("net.burningtnt.terracotta.TerracottaAndroidAPI");
-        return new Methods(c);
-    }
-
-    private static final class Methods {
-        final Class<?> c;
-        final Method getState, setWaiting, setScanning, setGuesting, getPending, initialize, parseRoomCode;
-        Methods(Class<?> c) throws Exception {
-            this.c = c;
-            getState = c.getMethod("getState");
-            setWaiting = c.getMethod("setWaiting");
-            setScanning = c.getMethod("setScanning", String.class, String.class, List.class);
-            setGuesting = c.getMethod("setGuesting", String.class, String.class, List.class);
-            getPending = c.getMethod("getPendingVpnServiceRequest");
-            Method init = null;
-            for (Method m : c.getMethods()) {
-                if ("initialize".equals(m.getName()) && m.getParameterCount() == 3) { init = m; break; }
-            }
-            initialize = init;
-            Method pr = null;
-            try { pr = c.getMethod("parseRoomCode", String.class); } catch (Throwable ignored) {}
-            parseRoomCode = pr;
-        }
-    }
-
-    private static Object makeCallback(final Class<?> callbackInterface) {
-        List<Class<?>> ifaces = new ArrayList<>();
-        ifaces.add(callbackInterface);
-        if (callbackInterface != Runnable.class) ifaces.add(Runnable.class);
-        try {
-            Class<?> hwa = Class.forName("hwa");
-            if (hwa.isInterface() && !ifaces.contains(hwa)) ifaces.add(hwa);
-        } catch (Throwable ignored) {}
-        Class<?>[] arr = ifaces.toArray(new Class<?>[0]);
-        return Proxy.newProxyInstance(callbackInterface.getClassLoader(), arr, new InvocationHandler() {
-            @Override
-            public Object invoke(Object proxy, Method method, Object[] args) {
-                String name = method.getName();
-                if ("toString".equals(name)) return "WslTerracottaVpnCallback";
-                if ("hashCode".equals(name)) return System.identityHashCode(proxy);
-                if ("equals".equals(name)) return proxy == (args == null ? null : args[0]);
-                // 原生线程通过该回调请求 VpnService 授权
-                try { handleVpnRequest(); } catch (Throwable t) { Core.log("[terracotta] VPN 回调处理失败: " + t); }
-                Class<?> rt = method.getReturnType();
-                if (rt == boolean.class) return false;
-                if (rt == int.class) return 0;
-                if (rt == long.class) return 0L;
-                if (rt == short.class) return (short) 0;
-                if (rt == byte.class) return (byte) 0;
-                if (rt == float.class) return 0f;
-                if (rt == double.class) return 0d;
-                if (rt == char.class) return (char) 0;
-                return null;
-            }
-        });
-    }
-
+    /** 初始化 native 层并拉起 VPN 服务。须在 VpnService.prepare 授权之后调用。 */
     static boolean ensureInit() {
         if (initialized) return true;
-        if (initFailed) { /* 允许重试 */ }
         synchronized (INIT_LOCK) {
             if (initialized) return true;
             try {
-                Methods m = api();
-                if (m.initialize == null) throw new NoSuchMethodException("TerracottaAndroidAPI.initialize");
-                Class<?> cbType = m.initialize.getParameterTypes()[2];
-                Object cb = makeCallback(cbType);
-                File dir = new File(Core.ctx.getFilesDir(), "terracotta");
-                if (!dir.exists()) dir.mkdirs();
-                File log = new File(Core.ctx.getFilesDir(), "terracotta.log");
-                try { m.initialize.invoke(null, dir.getAbsolutePath(), log.getAbsolutePath(), cb); }
-                catch (java.lang.reflect.InvocationTargetException ite) {
-                    Throwable cause = ite.getCause() == null ? ite : ite.getCause();
-                    throw new RuntimeException(cause.toString(), cause);
+                Context app = Core.ctx.getApplicationContext();
+                startVpnService();
+                synchronized (TerracottaBridge.class) {
+                    if (!initialized) {
+                        TerracottaAndroidAPI.initialize(app, () ->
+                                new Thread(TerracottaBridge::fulfillVpnRequest, "terracotta-vpn").start());
+                        initialized = true;
+                    }
                 }
-                initialized = true;
                 initFailed = false;
                 initError = "";
-                startPolling(m);
+                startPolling();
                 Core.log("[terracotta] 原生核心初始化完成");
                 return true;
             } catch (Throwable t) {
                 initialized = false;
                 initFailed = true;
-                initError = String.valueOf(t);
+                initError = t.getMessage() == null ? String.valueOf(t) : t.getMessage();
                 Core.log("[terracotta] 初始化失败: " + t);
+                try {
+                    Core.ctx.stopService(new Intent(Core.ctx, WslTerracottaVpnService.class));
+                } catch (Throwable ignored) {}
                 return false;
             }
         }
     }
 
-    private static void startPolling(final Methods m) {
+    private static void startPolling() {
         if (polling) return;
         polling = true;
         Thread t = new Thread(() -> {
             while (initialized) {
                 try {
-                    String raw = String.valueOf(m.getState.invoke(null));
+                    String raw = TerracottaAndroidAPI.getState();
                     updateFromStateJson(raw);
                 } catch (Throwable ignored) {}
                 try { Thread.sleep(700); } catch (InterruptedException e) { break; }
@@ -160,17 +107,7 @@ final class TerracottaBridge {
             if (o.has("room") && !o.isNull("room")) room = o.optString("room", "");
             if (o.has("url") && !o.isNull("url")) url = o.optString("url", "");
             if ("exception".equals(st)) exceptionType = o.optInt("type", -1);
-            if ("host-ok".equals(st) || "guest-ok".equals(st)) {
-                sessionActive = true;
-            }
-            String mapped = st;
-            if ("waiting".equals(st) || "idle".equals(st)) {
-                mapped = sessionActive ? "idle" : "idle";
-            }
-            if ("exception".equals(st)) {
-                // 保持异常状态供 et:host/et:join 读取；下轮成功后覆盖
-            }
-            state = mapped;
+            if ("host-ok".equals(st) || "guest-ok".equals(st)) sessionActive = true;
             JSONObject payload = statusObject();
             String cmp = payload.toString();
             if (!cmp.equals(lastEmitted)) {
@@ -189,7 +126,7 @@ final class TerracottaBridge {
             o.put("running", running);
             o.put("connected", connected);
             String st = rawState == null ? "idle" : rawState;
-            if ("waiting".equals(st) || "idle".equals(st)) st = sessionActive ? st : "idle";
+            if (("waiting".equals(st) || "idle".equals(st)) && !sessionActive) st = "idle";
             o.put("state", st);
             if (!room.isEmpty()) o.put("room", room);
             if (!url.isEmpty()) o.put("url", url);
@@ -223,7 +160,7 @@ final class TerracottaBridge {
 
     static void startVpnService() {
         try {
-            android.content.Intent si = new android.content.Intent(Core.ctx, WslTerracottaVpnService.class);
+            Intent si = new Intent(Core.ctx, WslTerracottaVpnService.class);
             si.setAction("START");
             if (android.os.Build.VERSION.SDK_INT >= 26) Core.ctx.startForegroundService(si);
             else Core.ctx.startService(si);
@@ -240,56 +177,83 @@ final class TerracottaBridge {
         sessionActive = false;
         rawState = "exception";
         exceptionType = -1;
-        state = "exception";
     }
 
     static void onVpnRevoked() {
         nativeSetWaiting();
         sessionActive = false;
         rawState = "waiting";
-        state = "idle";
         lastEmitted = "";
         Core.emitObject("et:status", statusObject());
     }
 
     private static void rejectPending() {
         try {
-            Methods m = api();
-            Object req = m.getPending.invoke(null);
-            if (req != null) {
-                java.lang.reflect.Field f = req.getClass().getDeclaredField("d");
-                f.setAccessible(true);
-                Object v = f.get(req);
-                if (v instanceof AtomicLong) ((AtomicLong) v).set(0x80000001L);
-            }
+            TerracottaAndroidAPI.getPendingVpnServiceRequest().reject();
         } catch (Throwable ignored) {}
     }
 
-    private static boolean nativeSetWaiting() {
+    private static void nativeSetWaiting() {
+        try { TerracottaAndroidAPI.setWaiting(); } catch (Throwable ignored) {}
+    }
+
+    private static void fulfillVpnRequest() {
         try {
-            Methods m = api();
-            m.setWaiting.invoke(null);
-            return true;
+            WslTerracottaVpnService service = awaitService();
+            if (service == null) {
+                throw new IllegalStateException("VPN 服务未启动，请重新进入联机页");
+            }
+            TerracottaAndroidAPI.VpnServiceRequest request = TerracottaAndroidAPI.getPendingVpnServiceRequest();
+            VpnService.Builder builder = service.newBuilder();
+            builder.setSession("晚霜联机");
+            builder.setMtu(1500);
+            ParcelFileDescriptor fd = request.startVpnService(builder);
+            closeVpnFd();
+            vpnFd = fd;
+            Core.log("[terracotta] VPN 通道已建立");
         } catch (Throwable t) {
-            return false;
+            Core.log("[terracotta] VPN 通道建立失败: " + t);
+            rejectPending();
         }
     }
 
-    private static List<String> fetchNodes() {
-        try {
-            String text = Http.get("https://terracotta.glavo.site/nodes", 6000);
-            JSONArray arr = new JSONArray(text);
-            List<String> list = new ArrayList<>();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String u = o.optString("url", "").trim();
-                if (!u.isEmpty()) list.add(u);
-            }
-            return list.isEmpty() ? null : list;
-        } catch (Throwable t) {
-            return null;
+    private static void closeVpnFd() {
+        ParcelFileDescriptor old = vpnFd;
+        vpnFd = null;
+        if (old != null) {
+            try { old.close(); } catch (Throwable ignored) {}
         }
+    }
+
+    private static WslTerracottaVpnService awaitService() {
+        for (int i = 0; i < 50; i++) {
+            WslTerracottaVpnService s = WslTerracottaVpnService.getInstance();
+            if (s != null) return s;
+            try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+        }
+        return WslTerracottaVpnService.getInstance();
+    }
+
+    /** 房主扫描依赖 Minecraft 的局域网组播，需持有 Wifi 组播锁。 */
+    private static void acquireMulticast() {
+        if (multicastLock != null && multicastLock.isHeld()) return;
+        try {
+            WifiManager wifi = (WifiManager) Core.ctx.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return;
+            WifiManager.MulticastLock lock = wifi.createMulticastLock("wanshuang-lan");
+            lock.setReferenceCounted(false);
+            lock.acquire();
+            multicastLock = lock;
+        } catch (Throwable ignored) {}
+    }
+
+    private static void releaseMulticast() {
+        try {
+            WifiManager.MulticastLock lock = multicastLock;
+            multicastLock = null;
+            if (lock != null && lock.isHeld()) lock.release();
+        } catch (Throwable ignored) {}
     }
 
     private static boolean waitForWaiting(int timeoutMs) {
@@ -333,12 +297,12 @@ final class TerracottaBridge {
                 nativeSetWaiting();
                 waitForWaiting(2000);
                 if (epoch != myEpoch) throw new RuntimeException("已取消");
-                List<String> nodes = fetchNodes();
-                Methods m = api();
+                acquireMulticast();
+                final String player = playerName == null || playerName.trim().isEmpty() ? null : playerName.trim();
                 try {
-                    m.setScanning.invoke(null, null, playerName == null || playerName.isEmpty() ? null : playerName, nodes);
-                } catch (java.lang.reflect.InvocationTargetException ite) {
-                    Throwable c = ite.getCause() == null ? ite : ite.getCause();
+                    TerracottaAndroidAPI.setScanning(null, player);
+                } catch (Throwable t) {
+                    Throwable c = t.getCause() == null ? t : t.getCause();
                     throw new RuntimeException(c.getMessage() == null ? String.valueOf(c) : c.getMessage());
                 }
                 sessionActive = true;
@@ -348,7 +312,11 @@ final class TerracottaBridge {
             String err = waitResult(myEpoch, "host-ok", 150000, "房间创建失败");
             if (err != null) {
                 synchronized (START_LOCK) {
-                    if (epoch == myEpoch) { sessionActive = false; nativeSetWaiting(); rawState = "waiting"; state = "idle"; }
+                    if (epoch == myEpoch) {
+                        sessionActive = false;
+                        nativeSetWaiting();
+                        rawState = "waiting";
+                    }
                 }
                 res.put("ok", false);
                 res.put("error", err);
@@ -375,14 +343,12 @@ final class TerracottaBridge {
                 nativeSetWaiting();
                 waitForWaiting(2000);
                 if (epoch != myEpoch) throw new RuntimeException("已取消");
-                List<String> nodes = fetchNodes();
-                Methods m = api();
+                final String player = playerName == null || playerName.trim().isEmpty() ? null : playerName.trim();
                 boolean accepted;
                 try {
-                    Object r = m.setGuesting.invoke(null, code, playerName == null || playerName.isEmpty() ? null : playerName, nodes);
-                    accepted = Boolean.TRUE.equals(r);
-                } catch (java.lang.reflect.InvocationTargetException ite) {
-                    Throwable c = ite.getCause() == null ? ite : ite.getCause();
+                    accepted = TerracottaAndroidAPI.setGuesting(code, player);
+                } catch (Throwable t) {
+                    Throwable c = t.getCause() == null ? t : t.getCause();
                     throw new RuntimeException(c.getMessage() == null ? String.valueOf(c) : c.getMessage());
                 }
                 if (!accepted) {
@@ -397,7 +363,11 @@ final class TerracottaBridge {
             String err = waitResult(myEpoch, "guest-ok", 180000, "加入失败");
             if (err != null) {
                 synchronized (START_LOCK) {
-                    if (epoch == myEpoch) { sessionActive = false; nativeSetWaiting(); rawState = "waiting"; state = "idle"; }
+                    if (epoch == myEpoch) {
+                        sessionActive = false;
+                        nativeSetWaiting();
+                        rawState = "waiting";
+                    }
                 }
                 res.put("ok", false);
                 res.put("error", err);
@@ -414,14 +384,33 @@ final class TerracottaBridge {
     static boolean stop() {
         epoch++;
         sessionActive = false;
-        try { nativeSetWaiting(); } catch (Throwable ignored) {}
-        try { Core.ctx.stopService(new android.content.Intent(Core.ctx, WslTerracottaVpnService.class)); } catch (Throwable ignored) {}
+        nativeSetWaiting();
+        closeVpnFd();
+        releaseMulticast();
+        try { Core.ctx.stopService(new Intent(Core.ctx, WslTerracottaVpnService.class)); } catch (Throwable ignored) {}
         rawState = "waiting";
-        state = "idle";
         room = ""; url = ""; exceptionType = -1;
         lastEmitted = "";
         Core.emitObject("et:status", statusObject());
         return true;
+    }
+
+    /** 是否已完成 VPN 授权。 */
+    static boolean vpnPrepared(Context ctx) {
+        try {
+            return VpnService.prepare(ctx) == null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 房间码预校验。 */
+    static boolean parseRoom(String roomCode) {
+        try {
+            return TerracottaAndroidAPI.parseRoomCode(roomCode) != null;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     static String qr(String text) {

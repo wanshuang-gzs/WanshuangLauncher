@@ -20,7 +20,7 @@ import java.util.List;
  * 客户端：把安装器交给 {@link WslJvmService}（独立进程 :wsljvm）跑，
  * 自己负责盯日志、看门狗和事后取证。
  *
- * 和 {@link InstallerJvm} 的区别：不再借用底包的 JvmService/Launcher，
+ * 和底包方案的差异：不再借用任何外部 JvmService/Launcher，
  * 因此不会带上 cacio AWT 参数、LWJGL 与渲染插件；一旦仍然静默死亡，
  * 这里会把 logcat crash buffer（Fatal signal + backtrace）和
  * JVM 的 hs_err 一起捞出来，直接定位到具体 so。

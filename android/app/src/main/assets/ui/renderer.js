@@ -1995,7 +1995,7 @@ async function checkJavaOnStartup() {
   const saved = $('javaPath').value;
   if (saved && saved !== DEFAULT_JAVA) {
     // 内置运行时在首次启动时才释放，虚拟路径在释放前不存在，不能因 fileExists=false 就重置
-    if (/\/games\/runtimes\/Internal-\d+\/bin\/java$/.test(saved)) return;
+    if (/\/runtimes\/jre\d+\/bin\/java$/.test(saved)) return;
     const exists = await window.wsl.fileExists(saved);
     if (exists) return;
   }

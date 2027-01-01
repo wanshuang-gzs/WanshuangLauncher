@@ -14,7 +14,7 @@ import java.io.File;
  */
 public class ApkProvider extends ContentProvider {
 
-    static final String AUTHORITY = "com.movtery.zalithlauncher.v2.apk";
+    static final String AUTHORITY = "com.wanshuang.launcher.apk";
 
     @Override
     public boolean onCreate() { return true; }

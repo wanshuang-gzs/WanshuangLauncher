@@ -12,14 +12,34 @@ android {
         // 保持 targetSdk 28：安卓 10+ 只对 targetSdk>=29 的应用禁止执行私有目录下的二进制，
         // 而启动 Minecraft 必须能执行 runtime/java/bin/java。
         targetSdk 28
-        versionCode 200084
-        versionName "v1.3.5-android.6"
+        versionCode 300001
+        versionName "v3.0.0"
+    }
+
+    // 万双自研签名密钥（口令通过环境变量传入，密钥文件不提交仓库时回退 debug 签名）
+    signingConfigs {
+        create('wanshuang') {
+            def ksFile = rootProject.file('keystore/wanshuang.jks')
+            def ksPass = System.getenv('WSL_KEYSTORE_PASS') ?: ''
+            if (ksFile.isFile() && ksPass) {
+                storeFile ksFile
+                storePassword ksPass
+                keyAlias 'wanshuang'
+                keyPassword ksPass
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            def ksFile = rootProject.file('keystore/wanshuang.jks')
+            def ksPass = System.getenv('WSL_KEYSTORE_PASS') ?: ''
+            if (ksFile.isFile() && ksPass) {
+                signingConfig signingConfigs.wanshuang
+            } else {
+                signingConfig signingConfigs.debug
+            }
         }
     }
 
@@ -28,10 +48,17 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // targetSdk 28 是刻意的（安卓 10+ 允许执行私有目录二进制），lint 的过期 API 检查不阻断发布
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
     sourceSets {
         main {
             java.srcDirs = ['src/main/java']
             assets.srcDirs = ['src/main/assets']
+            jniLibs.srcDirs = ['src/main/jniLibs']
         }
     }
 
@@ -40,9 +67,17 @@ android {
         androidResources {
             noCompress 'html', 'js', 'css'
         }
+        // 游戏运行时需要按绝对路径 dlopen，原生库必须解压到文件系统
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/NOTICE.md', 'META-INF/LICENSE.md']
+        }
     }
 }
 
-// 项目零第三方依赖：HTTP/JSON/解压全部使用 Android 框架自带能力，安装包约 300KB。
+// 项目零第三方依赖：HTTP/JSON/解压全部使用 Android 框架自带能力（xz 由 org.tukaani:xz 提供）。
 dependencies {
+    implementation files('libs/xz-1.10-android.jar')
 }
