@@ -552,8 +552,7 @@ public final class Shell {
         int memoryMb = cfg.optInt("maxRam", 4096);
         if (memoryMb < 512) memoryMb = 4096;
         String rendererCfg = cfg.optString("renderer", "");
-        Core.log("渲染器: " + rendererCfg + " → 本阶段统一使用 gl4es (opengles3)，"
-                + "MobileGlues/zink 等渲染后端将在 Phase 3 接入");
+        Core.log("渲染器: " + rendererCfg + "（gl4es 用 libgl4es_114，Krypton/LTW 用 libltw，可用性以实际启动为准）");
         int resW = parseIntSafe(cfg.optString("resWidth", ""));
         int resH = parseIntSafe(cfg.optString("resHeight", ""));
         int scale = cfg.optInt("resolutionScale", 80);
@@ -633,6 +632,7 @@ public final class Shell {
         it.putExtra("classpath", pathsOf(classpath));
         it.putExtra("jvmArgs", jvmArgs.toArray(new String[0]));
         it.putExtra("gameArgs", gameArgs.toArray(new String[0]));
+        it.putExtra("renderer", rendererCfg);
         it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Core.ctx.startActivity(it);
 

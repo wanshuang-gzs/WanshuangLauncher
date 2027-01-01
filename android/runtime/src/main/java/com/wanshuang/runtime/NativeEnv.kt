@@ -55,6 +55,11 @@ object NativeEnv {
         setenv("LIBGL_ES", "3")
         setenv("FORCE_VSYNC", "false")
         setenv("POJAV_RENDERER", renderer)
+        if (renderer == "opengles3_ltw") {
+            // LTW 包装系统 EGL，由 pojavexec 按 POJAVEXEC_EGL 选择 EGL 提供者
+            setenv("POJAVEXEC_EGL", "libltw.so")
+            setenv("LIBGL_ES", "3")
+        }
         setenv("MESA_GLSL_CACHE_DIR", cacheDir.absolutePath)
         setenv("force_glsl_extensions_warn", "true")
         setenv("allow_higher_compat_version", "true")

@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
         applyImmersiveFullscreen();
         Http.probeMirrorIfNeeded();
 
+        WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(0xFF0A0A12);
         web.setFitsSystemWindows(false);
@@ -189,6 +190,16 @@ public class MainActivity extends Activity {
     /** 外部「用 ... 打开 / 分享」进来的整合包：拷到缓存后交给前端走导入流程。 */
     private void handleIncomingIntent(android.content.Intent intent) {
         if (intent == null) return;
+        String page = intent.getStringExtra("wsl_page");
+        if (page != null && !page.isEmpty()) {
+            final String p = page;
+            if (web != null) {
+                web.postDelayed(() -> {
+                    try { web.evaluateJavascript("switchPage('" + p + "')", null); } catch (Throwable ignored) {}
+                }, 400);
+            }
+            return;
+        }
         Uri data = null;
         String action = intent.getAction();
         if (android.content.Intent.ACTION_VIEW.equals(action)) {

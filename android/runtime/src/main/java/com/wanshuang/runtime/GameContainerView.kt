@@ -25,7 +25,20 @@ class GameContainerView @JvmOverloads constructor(
     val controls = VirtualControlsView(context)
 
     private val handler = Handler(Looper.getMainLooper())
+    private val runtimePrefs = context.getSharedPreferences("wsl_runtime_settings", Context.MODE_PRIVATE)
     private val buttonPointers = HashMap<Int, Int>()
+
+    /** 鼠标控制方式：relative（游戏内相对滑动转视角）或 absolute（手指位置直接定位光标）。 */
+    var mouseMode: String = runtimePrefs.getString("mouse_mode", "relative") ?: "relative"
+        private set
+
+    fun applyMouseMode(mode: String) {
+        mouseMode = if (mode == "absolute") "absolute" else "relative"
+    }
+
+    /** 正在拖动摇杆的手指。 */
+    private var joystickPointer = -1
+    private val joyKeys = HashSet<Int>()
 
     private var lookPointer = -1
     private var lastX = 0f
@@ -104,7 +117,37 @@ class GameContainerView @JvmOverloads constructor(
         handler.removeCallbacks(holdRunnable)
         buttonPointers.keys.toList().forEach { releaseButton(it) }
         releaseLook()
+        releaseJoystick()
         moved = true
+    }
+
+    private fun releaseJoystick() {
+        joyKeys.toList().forEach { InputSender.sendGlfwKey(it, false) }
+        joyKeys.clear()
+        joystickPointer = -1
+        controls.resetJoystickKnob()
+    }
+
+    /** 按摇杆偏移换算 W/A/S/D 按键状态（数字方向，兼容所有版本）。 */
+    private fun updateJoystick(x: Float, y: Float) {
+        val dx = x - controls.joyCenterX
+        val dy = y - controls.joyCenterY
+        controls.setJoystickKnob(dx, dy)
+        val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        val dead = controls.joyRadius * 0.30f
+        val pressed = HashSet<Int>()
+        if (len > dead) {
+            val ux = dx / len
+            val uy = dy / len
+            if (uy < -0.38f) pressed.add(87) // W
+            if (uy > 0.38f) pressed.add(83)  // S
+            if (ux < -0.38f) pressed.add(65) // A
+            if (ux > 0.38f) pressed.add(68)  // D
+        }
+        for (k in joyKeys) if (k !in pressed) InputSender.sendGlfwKey(k, false)
+        for (k in pressed) if (k !in joyKeys) InputSender.sendGlfwKey(k, true)
+        joyKeys.clear()
+        joyKeys.addAll(pressed)
     }
 
     /** 开启后只处理按键拖动，不再向游戏发送按键/视角。 */
@@ -148,6 +191,10 @@ class GameContainerView @JvmOverloads constructor(
                     val id = event.getPointerId(i)
                     val x = event.getX(i)
                     val y = event.getY(i)
+                    if (id == joystickPointer) {
+                        updateJoystick(x, y)
+                        continue
+                    }
                     val bound = buttonPointers[id]
                     if (bound != null) {
                         // 手指滑出按键范围 → 松开
@@ -167,7 +214,7 @@ class GameContainerView @JvmOverloads constructor(
                                 InputSender.sendMouseButton(0, false)
                             }
                         }
-                        if (grabbing) {
+                        if (grabbing && mouseMode != "absolute") {
                             cursorX += dx
                             cursorY += dy
                         } else {
@@ -182,11 +229,13 @@ class GameContainerView @JvmOverloads constructor(
             MotionEvent.ACTION_POINTER_UP -> {
                 val id = event.getPointerId(event.actionIndex)
                 releaseButton(id)
+                if (id == joystickPointer) releaseJoystick()
                 if (id == lookPointer) releaseLook()
             }
             MotionEvent.ACTION_UP -> {
                 val id = event.getPointerId(event.actionIndex)
                 releaseButton(id)
+                if (id == joystickPointer) releaseJoystick()
                 if (id == lookPointer) {
                     handler.removeCallbacks(holdRunnable)
                     if (leftHeld) {
@@ -203,6 +252,7 @@ class GameContainerView @JvmOverloads constructor(
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(holdRunnable)
                 buttonPointers.keys.toList().forEach { releaseButton(it) }
+                releaseJoystick()
                 releaseLook()
                 moved = true
             }
@@ -254,6 +304,12 @@ class GameContainerView @JvmOverloads constructor(
         val id = event.getPointerId(index)
         val x = event.getX(index)
         val y = event.getY(index)
+
+        if (controls.joystickHit(x, y)) {
+            joystickPointer = id
+            updateJoystick(x, y)
+            return
+        }
 
         val button = controls.hitTest(x, y)
         if (button >= 0) {

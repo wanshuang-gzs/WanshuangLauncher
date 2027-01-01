@@ -47,6 +47,27 @@ class VirtualControlsView @JvmOverloads constructor(
 
     private val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
+    /** 移动方式：buttons（W/A/S/D 按键）或 joystick（虚拟摇杆）。 */
+    var movementMode: String = prefs.getString("movement_mode", "buttons") ?: "buttons"
+        set(value) {
+            if (field == value) return
+            field = value
+            prefs.edit().putString("movement_mode", value).apply()
+            invalidate()
+        }
+
+    val isJoystickMode: Boolean get() = movementMode == "joystick"
+
+    /** 摇杆中心与控件半径（按屏幕比例，位置固定左下角）。 */
+    var joyCenterX = 0f
+        private set
+    var joyCenterY = 0f
+        private set
+    var joyRadius = 0f
+        private set
+    private var joyKnobX = 0f
+    private var joyKnobY = 0f
+
     /** label -> (xRatio, yRatio)，默认值取自 buttons 的预设位置。 */
     private val positions = HashMap<String, Pair<Float, Float>>()
 
@@ -138,13 +159,18 @@ class VirtualControlsView @JvmOverloads constructor(
             centers[i * 2 + 1] = h * yRatio
         }
         textPaint.textSize = radii.minOrNull()!! * 0.85f
+        joyRadius = minSide * 0.10f
+        joyCenterX = w * 0.16f
+        joyCenterY = h * 0.72f
     }
 
     private val arrowSize get() = minOf(width, height) * 0.032f
 
     override fun onDraw(canvas: Canvas) {
         if (editMode) canvas.drawColor(Color.argb(80, 0, 0, 0))
+        val joystick = isJoystickMode
         for (i in buttons.indices) {
+            if (joystick && i < 4) continue // WASD 由摇杆取代
             val cx = centers[i * 2]
             val cy = centers[i * 2 + 1]
             val r = radii[i]
@@ -161,7 +187,44 @@ class VirtualControlsView @JvmOverloads constructor(
                 canvas.drawCircle(cx, cy, r + 8f, editPaint)
             }
         }
+        if (joystick) drawJoystick(canvas)
         if (cursorVisible && !editMode) drawCursor(canvas)
+    }
+
+    private fun drawJoystick(canvas: Canvas) {
+        if (joyRadius <= 0f) return
+        fillPaint.color = Color.argb(50, 255, 255, 255)
+        canvas.drawCircle(joyCenterX, joyCenterY, joyRadius, fillPaint)
+        canvas.drawCircle(joyCenterX, joyCenterY, joyRadius, strokePaint)
+        fillPaint.color = Color.argb(140, 255, 255, 255)
+        val kx = joyCenterX + joyKnobX
+        val ky = joyCenterY + joyKnobY
+        canvas.drawCircle(kx, ky, joyRadius * 0.42f, fillPaint)
+        canvas.drawCircle(kx, ky, joyRadius * 0.42f, strokePaint)
+    }
+
+    /** 摇杆触摸命中判定。 */
+    fun joystickHit(x: Float, y: Float): Boolean {
+        if (!isJoystickMode || joyRadius <= 0f) return false
+        val dx = x - joyCenterX
+        val dy = y - joyCenterY
+        val r = joyRadius * 1.6f
+        return dx * dx + dy * dy <= r * r
+    }
+
+    /** 更新摇杆摇杆头位置（传入相对中心的位移，内部按半径截断）。 */
+    fun setJoystickKnob(dx: Float, dy: Float) {
+        val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        val clamped = if (len > joyRadius) joyRadius / len else 1f
+        joyKnobX = dx * clamped
+        joyKnobY = dy * clamped
+        invalidate()
+    }
+
+    fun resetJoystickKnob() {
+        joyKnobX = 0f
+        joyKnobY = 0f
+        invalidate()
     }
 
     private fun drawCursor(canvas: Canvas) {
@@ -187,6 +250,7 @@ class VirtualControlsView @JvmOverloads constructor(
 
     fun hitTest(x: Float, y: Float): Int {
         for (i in buttons.indices) {
+            if (isJoystickMode && i < 4) continue
             val dx = x - centers[i * 2]
             val dy = y - centers[i * 2 + 1]
             val hitRadius = radii[i] * 1.25f
@@ -249,7 +313,12 @@ class VirtualControlsView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
 
+    /** 设置移动方式并保存（GameActivity 中控中心调用）。 */
+    fun applyMovementMode(mode: String) {
+        movementMode = if (mode == "joystick") "joystick" else "buttons"
+    }
+
     companion object {
-        private const val PREF_NAME = "virtual_controls"
+        const val PREF_NAME = "virtual_controls"
     }
 }
