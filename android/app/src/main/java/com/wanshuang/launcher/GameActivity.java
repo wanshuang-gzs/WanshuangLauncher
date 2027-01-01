@@ -91,34 +91,36 @@ public class GameActivity extends Activity {
         buildUi();
     }
 
+    private void onSurfaceReady(android.view.Surface surface) {
+        LaunchRequest req = request;
+        if (req == null) return;
+        if (GameLauncher.isRunning()) {
+            // 切回游戏时 Surface 已重建：重新绑定，恢复画面与触控
+            GameLauncher.rebindSurface(surface);
+            InputSender.sendScreenSize(req.getWidth(), req.getHeight());
+        } else if (!jvmExited) {
+            try {
+                RuntimeAssets.ensureLwjgl(GameActivity.this, req.getGameDir());
+            } catch (Throwable t) {
+                Core.log("[game] 复制 LWJGL 组件失败: " + t);
+            }
+            GameLauncher.start(GameActivity.this, req, surface,
+                    text -> Core.log("[game] " + text),
+                    code -> {
+                        jvmExited = true;
+                        quitGame("游戏已退出（" + code + "）");
+                    });
+        }
+    }
+
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
         gameView = new GameContainerView(this);
-        gameView.surfaceView.requestFocus();
-        gameView.surfaceView.setLogListener(text -> Core.log("[game] " + text));
-        gameView.surfaceView.setSurfaceListener(surface -> {
-            LaunchRequest req = request;
-            if (req == null) return;
-            if (GameLauncher.isRunning()) {
-                // 切回游戏时 Surface 已重建：重新绑定，恢复画面与触控
-                GameLauncher.rebindSurface(surface);
-                InputSender.sendScreenSize(req.width, req.height);
-            } else if (!jvmExited) {
-                try {
-                    RuntimeAssets.ensureLwjgl(GameActivity.this, req.gameDir);
-                } catch (Throwable t) {
-                    Core.log("[game] 复制 LWJGL 组件失败: " + t);
-                }
-                GameLauncher.start(GameActivity.this, req, surface,
-                        text -> Core.log("[game] " + text),
-                        code -> {
-                            jvmExited = true;
-                            quitGame("游戏已退出（" + code + "）");
-                        });
-            }
-        });
+        gameView.getSurfaceView().requestFocus();
+        gameView.getSurfaceView().setOnLog(text -> { Core.log("[game] " + text); return kotlin.Unit.INSTANCE; });
+        gameView.getSurfaceView().setOnSurfaceReady(surface -> { onSurfaceReady(surface); return kotlin.Unit.INSTANCE; });
         root.addView(gameView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -161,9 +163,9 @@ public class GameActivity extends Activity {
                 renderTopBar(true);
             }), lp);
         } else {
-            topBar.addView(barButton("重置", v -> gameView.controls.resetPositions()), lp);
+            topBar.addView(barButton("重置", v -> gameView.getControls().resetPositions()), lp);
             Button done = barButton("完成", v -> {
-                gameView.controls.savePositions();
+                gameView.getControls().savePositions();
                 gameView.setEditMode(false);
                 renderTopBar(false);
             });

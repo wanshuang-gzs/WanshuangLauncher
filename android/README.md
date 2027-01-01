@@ -6,10 +6,11 @@
 ## 目录结构
 
 - `app/src/main/java/com/wanshuang/launcher/`：启动器功能层 Java 源码（下载、版本、加载器、资源中心、整合包导入、账号与联机等）。
-- `app/src/main/java/com/wanshuang/runtime/`：自研启动内核的运行层（JRE 解包、native 环境、JVM 拉起、游戏 Surface/触摸控件）。
-- `app/src/main/java/net/kdt/pojavlaunch/...`、`com/oracle/dalvik/...`、`org/lwjgl/glfw/...`、`net/burningtnt/terracotta/...`：与开源运行层（PojavExec）JNI 签名对应的桥接类。
-- `app/src/main/assets/components/`：内置 JRE（8/17/21）、LWJGL 类库与 log4j 配置。
-- `app/src/main/jniLibs/`：开源运行时原生库（gl4es、LWJGL、OpenAL、pojavexec、terracotta 等，arm64-v8a）。
+- `runtime/src/main/java/com/wanshuang/runtime/`：自研启动内核的运行层（JRE 解包、native 环境、JVM 拉起、游戏 Surface/触摸控件）。
+- `runtime/src/main/java/net/kdt/pojavlaunch/...`、`com/oracle/dalvik/...`、`org/lwjgl/glfw/...`：与开源运行层（PojavExec）JNI 签名对应的桥接类。
+- `runtime/src/main/cpp/`：堆标签兼容库 `libwanshuang_compat.so`（NDK + CMake 构建）。
+- `runtime/src/main/assets/components/`：内置 JRE（8/17/21）、LWJGL 类库与 log4j 配置。
+- `runtime/src/main/jniLibs/`：开源运行时原生库（gl4es、LWJGL、OpenAL、pojavexec 等，arm64-v8a）。
 - `app/src/main/assets/ui/`：WebView 横屏界面与毛玻璃样式。
 - `app/libs/xz-1.10-android.jar`：tar.xz 解压库。
 - `build-shell.sh`：本地 Gradle 离线构建脚本（编译 → 打包 → 签名）。
@@ -19,6 +20,7 @@
 以下文件属于密钥、预编译二进制或本地构建产物，已在仓库根目录 `.gitignore` 中排除：
 
 - `android/keystore/`：签名密钥文件，禁止提交。
+- `android/runtime/src/main/assets/`、`android/runtime/src/main/jniLibs/`：内置 JRE/LWJGL 与原生 .so（预编译件）。
 - `android/build/`、`*.apk`、`*.idsig`：构建产物。
 - `android/local.properties`：本地 SDK 路径。
 

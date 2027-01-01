@@ -8,7 +8,7 @@ android {
 
     defaultConfig {
         applicationId "com.wanshuang.launcher"
-        minSdk 24
+        minSdk 26
         // 保持 targetSdk 28：安卓 10+ 只对 targetSdk>=29 的应用禁止执行私有目录下的二进制，
         // 而启动 Minecraft 必须能执行 runtime/java/bin/java。
         targetSdk 28
@@ -77,7 +77,10 @@ android {
     }
 }
 
-// 项目零第三方依赖：HTTP/JSON/解压全部使用 Android 框架自带能力（xz 由 org.tukaani:xz 提供）。
+// 功能层只依赖 Android 框架自带能力与自研运行层（runtime 模块内部封装 JRE/原生库）。
 dependencies {
     implementation files('libs/xz-1.10-android.jar')
+    implementation project(':runtime')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    implementation 'androidx.annotation:annotation:1.8.1'
 }

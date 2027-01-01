@@ -1,7 +1,7 @@
 node_modules/
 dist/
-runtime/
-build/
+/runtime/
+/build/
 media-session/*.exe
 patched-deps/
 splash-ui/
@@ -21,3 +21,13 @@ android/build/
 *.apk
 *.idsig
 .work/
+
+# 自研运行层源码入库，但内置 JRE/LWJGL 资产与原生 .so 属于本地预编译件
+!android/runtime/
+android/runtime/.gradle/
+android/runtime/.cxx/
+android/runtime/build/
+android/runtime/src/main/assets/
+android/runtime/src/main/jniLibs/
+android/app/build/
+android/.gradle/

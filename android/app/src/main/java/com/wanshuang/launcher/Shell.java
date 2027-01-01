@@ -243,11 +243,9 @@ public final class Shell {
         synchronized (RUNTIME_LOCK) {
             int major = "jre8".equals(runtimeName) ? 8 : ("jre17".equals(runtimeName) ? 17 : 21);
             report(rp, 3, "正在准备内置 Java " + major + " 运行时...");
-            File root = JreInstaller.ensure(Core.ctx, major, new JreInstaller.LogSink() {
-                @Override
-                public void log(String text) {
-                    report(rp, 40, text);
-                }
+            File root = JreInstaller.ensure(Core.ctx, major, text -> {
+                report(rp, 40, text);
+                return kotlin.Unit.INSTANCE;
             });
             forceExec(new File(root, "bin"));
             File jspawn = new File(root, "lib/jspawnhelper");
