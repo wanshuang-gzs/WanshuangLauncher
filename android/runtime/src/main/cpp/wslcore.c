@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <dlfcn.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,4 +130,39 @@ Java_com_oracle_dalvik_VMLauncher_launchJVM0(JNIEnv *env, jclass clazz, jobjectA
     if (vm != NULL) exitCode = (*vm)->DestroyJavaVM(vm);
     LOGI("JVM destroyed, exit=%d", (int) exitCode);
     return exitCode;
+}
+
+// ── JREUtils 基础桥（自研实现，替代 pojavexec 的同类导出） ──
+
+JNIEXPORT jint JNICALL
+Java_net_kdt_pojavlaunch_utils_JREUtils_chdir(JNIEnv *env, jclass clazz, jstring path) {
+    if (path == NULL) return -1;
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p == NULL) return -1;
+    int r = chdir(p);
+    (*env)->ReleaseStringUTFChars(env, path, p);
+    return r;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_net_kdt_pojavlaunch_utils_JREUtils_dlopen(JNIEnv *env, jclass clazz, jstring path) {
+    if (path == NULL) return JNI_FALSE;
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p == NULL) return JNI_FALSE;
+    void *h = dlopen(p, RTLD_NOW | RTLD_GLOBAL);
+    if (h == NULL) {
+        const char *err = dlerror();
+        LOGE("dlopen failed: %s (%s)", p, err == NULL ? "?" : err);
+    }
+    (*env)->ReleaseStringUTFChars(env, path, p);
+    return h == NULL ? JNI_FALSE : JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_net_kdt_pojavlaunch_utils_JREUtils_setLdLibraryPath(JNIEnv *env, jclass clazz, jstring path) {
+    if (path == NULL) return;
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p == NULL) return;
+    setenv("LD_LIBRARY_PATH", p, 1);
+    (*env)->ReleaseStringUTFChars(env, path, p);
 }

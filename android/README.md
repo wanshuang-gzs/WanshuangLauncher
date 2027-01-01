@@ -40,7 +40,7 @@ cd android
 
 - 启动链路：`Launch → Shell（组装 LaunchRequest）→ GameActivity(:game 进程) → GameLauncher → VMLauncher → libwslcore.so（自研 JVM 宿主，JNI_CreateJavaVM 拉起内置 libjvm.so 并调用主类）`。
 - 渲染阶段统一走 gl4es（`POJAV_RENDERER=opengles3`），MobileGlues/zink 等后端在后续阶段接入。
-- `libpojavexec.so` 仍提供 JREUtils（Surface 绑定、chdir、dlopen、LD 路径）、Logger 与 CallbackBridge 输入桥的 native 实现；JVM 拉起已切换为自研 `libwslcore.so`，其余桥接后续逐步替换。
+- 自研 `libwslcore.so` 提供 JVM 拉起（`VMLauncher.launchJVM`）与 JREUtils 的 `chdir` / `dlopen` / `setLdLibraryPath`；`libpojavexec.so` 仍提供 Surface 绑定、Logger、GLFW 桩与 CallbackBridge 输入队列的 native 实现，后续逐步替换。
 
 ## 原生库（libwslcore / libwanshuang_compat）
 
