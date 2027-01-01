@@ -6,19 +6,11 @@ plugins {
 android {
     namespace = "com.wanshuang.runtime"
     compileSdk = 35
-    ndkVersion = "25.2.9519653"
 
     defaultConfig {
         minSdk = 26
         ndk {
             abiFilters += listOf("arm64-v8a")
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 

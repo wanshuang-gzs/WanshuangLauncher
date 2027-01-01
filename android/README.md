@@ -38,6 +38,17 @@ cd android
 
 ## 说明
 
-- 启动链路：`Launch → Shell（组装 LaunchRequest）→ GameActivity(:game 进程) → GameLauncher → libpojavexec.so 进程内 JVM`。
+- 启动链路：`Launch → Shell（组装 LaunchRequest）→ GameActivity(:game 进程) → GameLauncher → VMLauncher → libwslcore.so（自研 JVM 宿主，JNI_CreateJavaVM 拉起内置 libjvm.so 并调用主类）`。
 - 渲染阶段统一走 gl4es（`POJAV_RENDERER=opengles3`），MobileGlues/zink 等后端在后续阶段接入。
-- `libpojavexec.so` 为过渡期 JVM 宿主，后续由自研 `libwslcore.so` 替换。
+- `libpojavexec.so` 仍提供 JREUtils（Surface 绑定、chdir、dlopen、LD 路径）、Logger 与 CallbackBridge 输入桥的 native 实现；JVM 拉起已切换为自研 `libwslcore.so`，其余桥接后续逐步替换。
+
+## 原生库（libwslcore / libwanshuang_compat）
+
+源码在 `runtime/src/main/cpp/`，`runtime/src/main/jniLibs/arm64-v8a/` 下是预编译产物（不入库）。
+项目路径含中文时 Gradle 的 CMake/Ninja 步骤会失败，用 NDK clang 直接编译：
+
+```bash
+NDK=$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/windows-x86_64
+$NDK/bin/clang --target=aarch64-linux-android26 --sysroot=$NDK/sysroot   -shared -fPIC -O2 -o android/runtime/src/main/jniLibs/arm64-v8a/libwslcore.so   android/runtime/src/main/cpp/wslcore.c -llog -ldl
+$NDK/bin/clang --target=aarch64-linux-android26 --sysroot=$NDK/sysroot   -shared -fPIC -O2 -o android/runtime/src/main/jniLibs/arm64-v8a/libwanshuang_compat.so   android/runtime/src/main/cpp/compat.c -llog
+```

@@ -30,7 +30,7 @@ import java.util.UUID;
  *   4. 准备内置 JRE（com.wanshuang.runtime.JreInstaller）；
  *   5. 组装 LaunchRequest，交给独立 :game 进程的 GameActivity 运行。
  *
- * JVM 宿主是开源运行层 libpojavexec.so（进程内 JVM），后续由自研 libwslcore.so 替换。
+ * JVM 宿主是自研 libwslcore.so（JNI_CreateJavaVM 拉起内置 JRE）；Surface/输入桥仍由 libpojavexec.so 提供。
  */
 public final class Shell {
 
