@@ -96,7 +96,7 @@ $NDK/clang.exe --target=aarch64-linux-android26 --sysroot="$SYS" -shared -fPIC -
 ## 真机测试（这台机器上有一台 iQOO 15 / V2505A，Android 16，arm64，3168×1440，density 4.0）
 
 - adb：`D:/android-sdk/platform-tools/adb.exe`，序列号 `10AG2300HJ0063U`。设备偶尔掉线，重新 `adb devices` 等它回来。
-- 已安装包的 `versionName=v3.0.0`，包名 `com.wanshuang.launcher`；主进程 `.MainActivity`，游戏 `.GameActivity`（`:game` 进程）。
+- 已安装包的 `versionName=v1.3.6-android.1`，包名 `com.wanshuang.launcher`；主进程 `.MainActivity`，游戏 `.GameActivity`（`:game` 进程）。
 - **安装会被 vivo 超级守护拦截**：`adb install -r` 可能弹 `PackageInterceptActivity` → 点「授权本次安装」(500,1305)
   → vivo 账号验证页输机主密码 → 点「验证」。密码向机主索取，**不要写进仓库或脚本**。
   短时间内连续安装（上一轮授权还没过期）不会弹窗，`adb install -r` 直接 `Success`。

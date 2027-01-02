@@ -1,6 +1,6 @@
 # 晚霜启动器 Android（Wanshuang Launcher）
 
-晚霜自研 Minecraft 安卓启动内核（v3.0.0）。包名 `com.wanshuang.launcher`，
+晚霜自研 Minecraft 安卓启动内核（v1.3.6-android.1）。包名 `com.wanshuang.launcher`，
 不再依赖 ZalithLauncher2 底包，由 `libwslcore.so` 直接承载 JVM 启动与游戏运行层。
 
 ## 功能

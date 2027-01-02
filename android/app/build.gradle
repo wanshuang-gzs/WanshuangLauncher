@@ -12,8 +12,8 @@ android {
         // 保持 targetSdk 28：安卓 10+ 只对 targetSdk>=29 的应用禁止执行私有目录下的二进制，
         // 而启动 Minecraft 必须能执行 runtime/java/bin/java。
         targetSdk 28
-        versionCode 300001
-        versionName "v3.0.0"
+        versionCode 200086
+        versionName "v1.3.6-android.1"
     }
 
     // 晚霜自研签名密钥（口令通过环境变量传入，密钥文件不提交仓库时回退 debug 签名）
