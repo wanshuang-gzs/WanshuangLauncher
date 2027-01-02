@@ -53,8 +53,37 @@ public final class CallbackBridge {
 
     public static volatile GrabListener grabListener;
 
-    /** 剪贴板回调：action=0 读取，1 写入。 */
+    private static volatile android.content.Context appContext;
+
+    /** 游戏进程启动时注入应用上下文，剪贴板回调需要它。 */
+    public static void init(android.content.Context context) {
+        if (context != null) appContext = context.getApplicationContext();
+    }
+
+    /**
+     * 剪贴板回调：action=2000 写入（copyDst 为要写入的文本），2001 读取（返回安卓剪贴板里的文本）。
+     * 由 native 层（libwslcore.so）在游戏线程里回调，签名不可修改。
+     */
     public static String accessAndroidClipboard(int action, String copyDst) {
+        android.content.Context c = appContext;
+        if (c == null) return null;
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    c.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm == null) return null;
+            if (action == 2000) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("wanshuang",
+                        copyDst == null ? "" : copyDst));
+                return null;
+            }
+            if (action == 2001) {
+                if (!cm.hasPrimaryClip()) return "";
+                android.content.ClipData clip = cm.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) return "";
+                CharSequence text = clip.getItemAt(0).coerceToText(c);
+                return text == null ? "" : text.toString();
+            }
+        } catch (Throwable ignored) {}
         return null;
     }
 

@@ -85,6 +85,11 @@
             </intent-filter>
         </service>
 
+        <!-- 陶瓦联机跨进程入口：游戏内中控的联机页通过它驱动主进程里的联机核心 -->
+        <service
+            android:name=".TerracottaService"
+            android:exported="false" />
+
         <!-- 各进程崩溃记录（Provider 在每个进程都会实例化，借此给 :game 也装上兜底） -->
         <provider
             android:name=".WslGameProcessProbe"

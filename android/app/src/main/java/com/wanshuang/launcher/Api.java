@@ -393,6 +393,13 @@ public final class Api {
             }
             case "assistant:crashAnalyze": return Assistant.analyzeLatest().toString();
 
+            // ── 界面主题：同步给游戏进程，游戏内中控中心跟随启动器配色 ──
+            case "ui:theme": {
+                String theme = argStr(a, 0);
+                if (Core.prefs != null && !theme.isEmpty()) Core.put("uiTheme", theme);
+                return quote(theme);
+            }
+
             default:
                 return "null";
         }

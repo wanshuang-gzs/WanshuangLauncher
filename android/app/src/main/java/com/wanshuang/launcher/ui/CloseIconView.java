@@ -15,15 +15,15 @@ public class CloseIconView extends View {
         super(context);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x14FFFFFF);
+        bg.setColor(com.wanshuang.runtime.OverlayTheme.CONTROL);
         setBackground(bg);
-        OverlayUi.applyRipple(this, 0x26FFFFFF);
+        OverlayUi.applyRipple(this, com.wanshuang.runtime.OverlayTheme.CONTROL_RIPPLE);
         setClickable(true);
         setFocusable(true);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(dp(2f));
-        paint.setColor(0xD9F0F0F5);
+        paint.setColor(com.wanshuang.runtime.OverlayTheme.TEXT);
     }
 
     private float dp(float v) {

@@ -76,13 +76,24 @@ object GameLauncher {
                 val jreHome = JreInstaller.ensure(context.applicationContext, request.javaMajor, onLog)
                 val r = request.renderer.lowercase()
                 val useLtw = r == "nggl4es" || r == "krypton" || r == "ltw"
-                val glLib = if (useLtw) "libltw.so" else "libgl4es_114.so"
+                val useMg = r == "mobileglues" &&
+                    File(context.applicationInfo.nativeLibraryDir, "libmobileglues.so").isFile
+                val rendererId = when {
+                    useLtw -> "opengles3_ltw"
+                    useMg -> "opengles3_mobileglues"
+                    else -> NativeEnv.RENDERER_GL4ES
+                }
+                val glLib = when {
+                    useLtw -> "libltw.so"
+                    useMg -> "libmobileglues.so"
+                    else -> "libgl4es_114.so"
+                }
                 onLog("渲染器: " + request.renderer + " → " + glLib)
                 onLog("配置 JVM 环境变量…")
                 NativeEnv.setup(
                     context.applicationContext, jreHome, request.gameDir,
                     RuntimePaths.cacheDir(context), request.width, request.height,
-                    if (useLtw) "opengles3_ltw" else NativeEnv.RENDERER_GL4ES
+                    rendererId
                 )
                 onLog("加载 JRE 动态库…")
                 NativeEnv.loadJreLibraries(jreHome)
@@ -118,6 +129,7 @@ object GameLauncher {
                 args += "-Dos.version=Android-${android.os.Build.VERSION.RELEASE}"
                 args += "-Dorg.lwjgl.opengl.libname=$glLib"
                 args += "-Dorg.lwjgl.freetype.libname=${NativeEnv.nativeLibDir}/libfreetype.so"
+                args += "-Dwsl.fps.file=${File(request.gameDir, "wsl_stats.bin").absolutePath}"
                 args += "-Dorg.lwjgl.vulkan.libname=libvulkan.so"
                 args += "-Dglfwstub.windowWidth=${request.width}"
                 args += "-Dglfwstub.windowHeight=${request.height}"

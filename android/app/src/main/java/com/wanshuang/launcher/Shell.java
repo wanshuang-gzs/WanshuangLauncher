@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 万双自研启动内核（Phase 1）。
+ * 晚霜自研启动内核（Phase 1）。
  *
  * 启动流程全部由本类组装，不再依赖 ZalithLauncher2 底包：
  *   1. 清洗版本清单（sanitizeManifest）；
@@ -325,6 +325,51 @@ public final class Shell {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * 游戏语言默认设为简体中文：options.txt 里没有 lang 这一项、或者还是官方默认的 en_us 时，写成 zh_cn。
+     * 玩家自己在游戏里换成别的语言（ja_jp、zh_tw 等）就不再改动。
+     */
+    static void ensureDefaultLanguage(File gameDir) {
+        try {
+            File options = new File(gameDir, "options.txt");
+            String text = "";
+            boolean needWrite = true;
+            if (options.isFile()) {
+                StringBuilder sb = new StringBuilder();
+                try (InputStream in = new FileInputStream(options)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                }
+                text = sb.toString();
+                for (String line : text.split("\n")) {
+                    String v = line.trim();
+                    if (!v.startsWith("lang:")) continue;
+                    String lang = v.substring("lang:".length()).trim().toLowerCase();
+                    // 已经是非默认语言：尊重玩家选择
+                    if (!lang.isEmpty() && !lang.equals("en_us")) needWrite = false;
+                    break;
+                }
+            }
+            if (!needWrite) return;
+            final String zh = "zh_cn";
+            // 去掉已有的 lang 行（可能不止一行），其余行原样保留，最后统一补一行 zh_cn
+            StringBuilder out = new StringBuilder();
+            if (!text.isEmpty()) {
+                for (String line : text.split("\n")) {
+                    if (line.trim().startsWith("lang:")) continue;
+                    out.append(line).append('\n');
+                }
+            }
+            out.append("lang:").append(zh).append('\n');
+            try (FileOutputStream fos = new FileOutputStream(options)) {
+                fos.write(out.toString().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable t) {
+            Core.log("写入默认语言失败: " + t);
+        }
+    }
+
     private static void copyAsset(String assetPath, File dest) throws Exception {
         try (InputStream in = Core.ctx.getAssets().open(assetPath);
              FileOutputStream out = new FileOutputStream(dest)) {
@@ -483,7 +528,7 @@ public final class Shell {
         if (assetsIndex.isEmpty()) assetsIndex = meta.optString("assets", "5");
         String type = meta.optString("type", "release");
 
-        Core.log("启动内核: 万双自研 wslcore（独立 :game 进程）");
+        Core.log("启动内核: 晚霜自研内核 wanshuang（独立 :game 进程）");
         Core.log("版本: " + versionId + " (Minecraft " + mcVersion + ")，需要 Java "
                 + (requiredMajor <= 0 ? 17 : requiredMajor));
 
@@ -493,6 +538,7 @@ public final class Shell {
 
         // 2) 客户端 jar + 依赖库 classpath
         File clientJar = findClientJar(versionId, Versions.readMeta(versionId));
+        clientJar = TitleBranding.patched(clientJar, Core::log);
         List<File> classpath = new ArrayList<>();
         classpath.add(clientJar);
         List<String> missing = new ArrayList<>();
@@ -570,6 +616,7 @@ public final class Shell {
         if (!gameDir.isDirectory()) gameDir.mkdirs();
         File assetsDir = Core.assetsDir();
         ensureLog4jConfig(versionDir, mcVersion);
+        ensureDefaultLanguage(gameDir);
 
         // 账号
         String username = cfg.optString("username", "Steve");
@@ -588,6 +635,14 @@ public final class Shell {
                 username, uuid, accessToken, userType);
 
         List<String> gameArgs = new ArrayList<>(args.gameArgs);
+        // 游戏左下角的版本显示统一为「<游戏版本>/wanshuang launcher」
+        String shownVersion = (mcVersion == null || mcVersion.trim().isEmpty()) ? versionId : mcVersion.trim();
+        for (int i = 0; i + 1 < gameArgs.size(); i++) {
+            if ("--version".equals(gameArgs.get(i))) {
+                gameArgs.set(i + 1, shownVersion + "/wanshuang launcher");
+                break;
+            }
+        }
         String serverAddress = cfg.optString("serverAddress", "");
         if (serverAddress != null && !serverAddress.trim().isEmpty()) {
             serverAddress = serverAddress.trim();
@@ -633,12 +688,22 @@ public final class Shell {
         it.putExtra("jvmArgs", jvmArgs.toArray(new String[0]));
         it.putExtra("gameArgs", gameArgs.toArray(new String[0]));
         it.putExtra("renderer", rendererCfg);
+        // 启动器「性能与操控」新配置：随启动参数带进 :game 进程作为本次运行的初始设置
+        it.putExtra("resolutionScale", scale);
+        it.putExtra("overlayOpacity", clampInt(cfg.optInt("overlayOpacity", 100), 15, 100));
+        it.putExtra("cursorScale", clampInt(cfg.optInt("cursorScale", 100), 50, 200));
+        it.putExtra("mouseSensitivity", clampInt(cfg.optInt("mouseSensitivity", 100), 20, 300));
+        it.putExtra("cursorHidden", cfg.optBoolean("cursorHidden", false));
+        it.putExtra("showHandle", cfg.optBoolean("showHandle", true));
+        it.putExtra("gamepadEnabled", cfg.optBoolean("gamepadEnabled", false));
+        it.putExtra("gamepadDeadzone", clampInt(cfg.optInt("gamepadDeadzone", 15), 5, 40));
+        it.putExtra("gamepadSensitivity", clampInt(cfg.optInt("gamepadSensitivity", 100), 50, 300));
         it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Core.ctx.startActivity(it);
 
         recordGameLogBaseline(versionId);
         try { Core.log(PluginAudit.describe()); } catch (Throwable ignored) {}
-        Core.log("正在拉起游戏（万双 wslcore，分辨率 " + width + "x" + height + "）...");
+        Core.log("正在拉起游戏（晚霜 wanshuang 内核）...");
         Launch.markRunning();
         res.put("success", true);
         res.put("pid", 0);
@@ -663,6 +728,10 @@ public final class Shell {
         String[] out = new String[files.size()];
         for (int i = 0; i < files.size(); i++) out[i] = files.get(i).getAbsolutePath();
         return out;
+    }
+
+    private static int clampInt(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
     }
 
     static int parseIntSafe(String s) {

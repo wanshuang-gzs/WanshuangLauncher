@@ -1,9 +1,12 @@
 package com.wanshuang.runtime
 
+import android.util.Log
 import org.lwjgl.glfw.CallbackBridge
 
 /** 触摸/按键到 GLFW 输入的映射。 */
 object InputSender {
+    private const val TAG = "wanshuang"
+
     // Android KeyEvent.keyCode -> GLFW key
     private val keyMap = mapOf(
         19 to 265, // UP
@@ -47,16 +50,91 @@ object InputSender {
         66 to 257   // ENTER
     )
 
-    fun sendCursor(x: Float, y: Float) = runCatching { CallbackBridge.nativeSendCursorPos(x, y) }
+    @Volatile private var bridgeLoaded = false
+    @Volatile private var screenW = 0
+    @Volatile private var screenH = 0
+    /** 画面（SurfaceView 视图）尺寸，触控坐标以它为单位。 */
+    @Volatile private var surfaceW = 0
+    @Volatile private var surfaceH = 0
+    private var loadFailureLogged = false
 
-    fun sendMouseButton(button: Int, pressed: Boolean) = runCatching {
-        CallbackBridge.nativeSendMouseButton(button, if (pressed) 1 else 0, 0)
+    /**
+     * 加载输入桥的 native 实现（libpojavexec.so）。
+     *
+     * CallbackBridge 的 native 方法全靠这个库注册：没加载时调用会抛 UnsatisfiedLinkError。
+     * 以前它是在 JVM 服务启动时才加载的，而 onStart / surfaceChanged 更早就调用了
+     * nativeSetWindowAttrib / nativeSendScreenSize，异常又被 try/catch 静默吞掉，
+     * 结果游戏窗口尺寸一直停在默认值，鼠标坐标按错误的宽高换算，菜单按钮点不中。
+     * 所以必须在任何输入调用之前先加载，并且尺寸要在游戏窗口建好后再补发。
+     */
+    @JvmStatic
+    @Synchronized
+    fun ensureBridgeLoaded(): Boolean {
+        if (bridgeLoaded) return true
+        return try {
+            System.loadLibrary("pojavexec")
+            bridgeLoaded = true
+            true
+        } catch (t: Throwable) {
+            if (!loadFailureLogged) {
+                loadFailureLogged = true
+                Log.w(TAG, "加载 pojavexec 失败: $t")
+            }
+            false
+        }
     }
 
-    fun sendScroll(dx: Double, dy: Double) = runCatching {
-        CallbackBridge.nativeSendScroll(dx, dy)
+    @JvmStatic
+    fun sendCursor(x: Float, y: Float) {
+        if (!ensureBridgeLoaded()) return
+        runCatching { CallbackBridge.nativeSendCursorPos(mapX(x), mapY(y)) }
     }
 
+    /**
+     * 游戏窗口分辨率按百分比缩放后，游戏侧坐标空间（screenW×screenH）比 SurfaceView 视图小；
+     * 触摸/光标位置要按比例折算到游戏坐标，否则点击会错位。
+     */
+    private fun mapX(x: Float): Float {
+        val g = screenW
+        val s = surfaceW
+        return if (g > 0 && s > 0 && g != s) x * g / s else x
+    }
+
+    private fun mapY(y: Float): Float {
+        val g = screenH
+        val s = surfaceH
+        return if (g > 0 && s > 0 && g != s) y * g / s else y
+    }
+
+    /** SurfaceView 视图尺寸（触控坐标基准）；分辨率缩放时游戏坐标按它折算。 */
+    @JvmStatic
+    fun setSurfaceSize(w: Int, h: Int) {
+        if (w > 0 && h > 0) {
+            surfaceW = w
+            surfaceH = h
+        }
+    }
+
+    /** 当前上报给游戏窗口的尺寸；没上报过时返回 0。 */
+    @JvmStatic
+    fun gameWidth(): Int = screenW
+
+    @JvmStatic
+    fun gameHeight(): Int = screenH
+
+    @JvmStatic
+    fun sendMouseButton(button: Int, pressed: Boolean) {
+        if (!ensureBridgeLoaded()) return
+        runCatching { CallbackBridge.nativeSendMouseButton(button, if (pressed) 1 else 0, 0) }
+    }
+
+    @JvmStatic
+    fun sendScroll(dx: Double, dy: Double) {
+        if (!ensureBridgeLoaded()) return
+        runCatching { CallbackBridge.nativeSendScroll(dx, dy) }
+    }
+
+    @JvmStatic
     fun sendKey(androidKeyCode: Int, pressed: Boolean): Boolean {
         val glfwKey = keyMap[androidKeyCode] ?: return false
         sendGlfwKey(glfwKey, pressed)
@@ -64,14 +142,41 @@ object InputSender {
     }
 
     /** 直接发送 GLFW 键码（虚拟按键用）。 */
-    fun sendGlfwKey(glfwKey: Int, pressed: Boolean) = runCatching {
-        CallbackBridge.nativeSendKey(glfwKey, 0, if (pressed) 1 else 0, 0)
+    @JvmStatic
+    fun sendGlfwKey(glfwKey: Int, pressed: Boolean) {
+        if (!ensureBridgeLoaded()) return
+        runCatching { CallbackBridge.nativeSendKey(glfwKey, 0, if (pressed) 1 else 0, 0) }
     }
 
-    fun sendChar(c: Char) = runCatching { CallbackBridge.nativeSendChar(c) }
+    @JvmStatic
+    fun sendChar(c: Char) {
+        if (!ensureBridgeLoaded()) return
+        runCatching { CallbackBridge.nativeSendChar(c) }
+    }
 
+    /** 上报屏幕尺寸。native 只记录尺寸并置标志，游戏在下一次 glfwPollEvents 时才会推给窗口。 */
     @JvmStatic
     fun sendScreenSize(w: Int, h: Int) {
-        runCatching { CallbackBridge.nativeSendScreenSize(w, h) }
+        if (w <= 0 || h <= 0) return
+        screenW = w
+        screenH = h
+        if (!ensureBridgeLoaded()) return
+        try {
+            CallbackBridge.nativeSendScreenSize(w, h)
+        } catch (t: Throwable) {
+            Log.w(TAG, "nativeSendScreenSize($w, $h) 失败: $t")
+        }
+    }
+
+    /**
+     * 补发最近一次的屏幕尺寸。
+     * 游戏窗口是在 JVM 起来之后才创建的，早先那次上报很可能早于窗口创建，
+     * 这里补发保证窗口建好后的第一次事件轮询就能拿到真实尺寸。
+     */
+    @JvmStatic
+    fun resendScreenSize() {
+        val w = screenW
+        val h = screenH
+        if (w > 0 && h > 0) sendScreenSize(w, h)
     }
 }

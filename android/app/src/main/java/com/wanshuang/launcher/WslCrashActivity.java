@@ -21,7 +21,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 万双自有的崩溃报告界面：避免崩溃时仍套出底包 Zalith 的弹窗。 */
+/** 晚霜自有的崩溃报告界面：避免崩溃时仍套出底包 Zalith 的弹窗。 */
 public class WslCrashActivity extends Activity {
     private String logText = "";
 

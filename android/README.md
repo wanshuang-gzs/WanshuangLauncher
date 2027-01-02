@@ -2,7 +2,7 @@
 
 > 开发/接手说明见仓库根目录 `AGENTS.md`（构建、真机测试、已知问题、待办）。
 
-本目录存放万双自研内核的安卓版源码与构建脚本。包名 `com.wanshuang.launcher`，
+本目录存放晚霜自研内核的安卓版源码与构建脚本。包名 `com.wanshuang.launcher`，
 不再依赖 ZalithLauncher2 底包（无 apktool 重打包、无 Zalith dex/smali/VMActivity）。
 
 ## 目录结构

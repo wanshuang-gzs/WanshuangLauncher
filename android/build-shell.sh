@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 万双启动器安卓版构建脚本（自研内核，独立 Gradle 构建，无 apktool / 无底包）。
+# 晚霜启动器安卓版构建脚本（自研内核，独立 Gradle 构建，无 apktool / 无底包）。
 #
 # 用法：
 #   ./build-shell.sh              # 构建正式签名 APK（需要 WSL_KEYSTORE_PASS 环境变量）

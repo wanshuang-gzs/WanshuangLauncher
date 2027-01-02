@@ -5,17 +5,22 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.InputType;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import com.wanshuang.runtime.OverlayTheme;
 
 /**
  * 游戏内悬浮界面的通用构件工厂：统一圆角、字号、配色和按压反馈。
- * 全部用代码构建，不依赖 XML，方便在 :game 进程里直接用。
+ * 全部用代码构建，不依赖 XML，方便在 :game 进程里直接用；颜色全部取自 OverlayTheme，
+ * 因此启动器换主题时这里会一起变。
  */
 public final class OverlayUi {
 
@@ -52,9 +57,9 @@ public final class OverlayUi {
         return buildButton(c, text, style, 14, 12, 16);
     }
 
-    /** 小号胶囊按钮（高 32dp），用于编辑栏。 */
+    /** 小号胶囊按钮（高 32dp），用于编辑栏、列表里的操作。 */
     public static TextView chip(Context c, String text, int style) {
-        return buildButton(c, text, style, 13, 16, 16);
+        return buildButton(c, text, style, 13, 16, 14);
     }
 
     private static TextView buildButton(Context c, String text, int style, float textSp, float radiusDp, int padH) {
@@ -73,7 +78,7 @@ public final class OverlayUi {
             case PRIMARY:
                 b.setBackground(shape(c, OverlayTheme.ACCENT, radiusDp, 0, 0));
                 b.setTextColor(OverlayTheme.ACCENT_ON);
-                applyRipple(b, 0x40FFFFFF);
+                applyRipple(b, OverlayTheme.withAlpha(OverlayTheme.ACCENT_ON, 0.22f));
                 break;
             case DANGER:
                 b.setBackground(shape(c, OverlayTheme.withAlpha(OverlayTheme.DANGER, 0.14f), radiusDp,
@@ -82,9 +87,9 @@ public final class OverlayUi {
                 applyRipple(b, OverlayTheme.withAlpha(OverlayTheme.DANGER, 0.24f));
                 break;
             default:
-                b.setBackground(shape(c, 0x12FFFFFF, radiusDp, 0x1FFFFFFF, 1));
+                b.setBackground(shape(c, OverlayTheme.CONTROL, radiusDp, OverlayTheme.CONTROL_BORDER, 1));
                 b.setTextColor(OverlayTheme.TEXT);
-                applyRipple(b, 0x26FFFFFF);
+                applyRipple(b, OverlayTheme.CONTROL_RIPPLE);
         }
         return b;
     }
@@ -97,6 +102,21 @@ public final class OverlayUi {
         t.setTypeface(Typeface.create(medium ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         t.setIncludeFontPadding(false);
         return t;
+    }
+
+    /** 单行输入框（房间码、自定义键码），配色跟随主题。 */
+    public static EditText input(Context c, String hint) {
+        EditText e = new EditText(c);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        e.setTextColor(OverlayTheme.TEXT);
+        e.setHintTextColor(OverlayTheme.TEXT3);
+        e.setBackground(shape(c, OverlayTheme.TILE, 12, OverlayTheme.TILE_BORDER, 1));
+        e.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        e.setIncludeFontPadding(false);
+        return e;
     }
 
     /** 统计条目：左侧名称 + 右侧数值。 */
@@ -114,7 +134,7 @@ public final class OverlayUi {
         LinearLayout tile = new LinearLayout(c);
         tile.setOrientation(LinearLayout.HORIZONTAL);
         tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setBackground(shape(c, 0x0DFFFFFF, 12, 0x14FFFFFF, 1));
+        tile.setBackground(shape(c, OverlayTheme.TILE, 12, OverlayTheme.TILE_BORDER, 1));
         int padH = dp(c, 14);
         tile.setPadding(padH, 0, padH, 0);
         TextView nameView = label(c, name, 13, OverlayTheme.TEXT2, false);
@@ -125,5 +145,109 @@ public final class OverlayUi {
         tile.addView(valueView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return new StatTile(tile, valueView);
+    }
+
+    /** 「名称 …… 控件」一行，右侧放开关。 */
+    public static LinearLayout switchRow(Context c, String name, ToggleView toggle) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = label(c, name, 14, OverlayTheme.TEXT, false);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(label, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(toggle, new LinearLayout.LayoutParams(dp(c, 44), dp(c, 24)));
+        return row;
+    }
+
+    /** 分组卡片：圆角浅底 + 小标题，返回纵向内容容器，设置项按组放进去更整齐。 */
+    public static LinearLayout groupCard(Context c, String title) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(shape(c, OverlayTheme.TILE, 16, OverlayTheme.TILE_BORDER, 1));
+        int padH = dp(c, 14);
+        card.setPadding(padH, dp(c, 10), padH, dp(c, 8));
+        if (title != null && !title.isEmpty()) {
+            TextView t = label(c, title, 12, OverlayTheme.TEXT3, true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(c, 2);
+            card.addView(t, lp);
+        }
+        return card;
+    }
+
+    /** 数值回调（避免依赖 java.util.function 在低版本上的兼容问题）。 */
+    public interface IntAction {
+        void run(int value);
+    }
+
+    /** 滑条设置项：名称 + 当前值 + SeekBar。 */
+    public static final class SliderRow {
+        public final LinearLayout root;
+        public final SeekBar bar;
+        public final TextView value;
+
+        SliderRow(LinearLayout root, SeekBar bar, TextView value) {
+            this.root = root;
+            this.bar = bar;
+            this.value = value;
+        }
+    }
+
+    public static SliderRow sliderRow(Context c, String name, int min, int max, int step,
+                                      int current, String suffix, IntAction onChange, IntAction onCommit) {
+        if (step <= 0) step = 1;
+        final int fMin = min;
+        final int fStep = step;
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout top = new LinearLayout(c);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nameView = label(c, name, 14, OverlayTheme.TEXT, false);
+        nameView.setSingleLine(true);
+        final TextView valueView = label(c, current + suffix, 13, OverlayTheme.TEXT2, true);
+        top.addView(nameView, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(valueView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(top, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 22)));
+
+        SeekBar bar = new SeekBar(c);
+        bar.setMax(Math.max(1, (max - min) / step));
+        bar.setProgress(Math.max(0, Math.min(bar.getMax(), (current - min) / step)));
+        bar.setProgressTintList(ColorStateList.valueOf(OverlayTheme.ACCENT));
+        bar.setThumbTintList(ColorStateList.valueOf(OverlayTheme.ACCENT));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(OverlayTheme.TILE_BORDER));
+        bar.setPadding(0, 0, 0, 0);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int v = fMin + progress * fStep;
+                valueView.setText(v + suffix);
+                if (fromUser && onChange != null) onChange.run(v);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                if (onCommit != null) onCommit.run(fMin + seekBar.getProgress() * fStep);
+            }
+        });
+        root.addView(bar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 30)));
+        return new SliderRow(root, bar, valueView);
+    }
+
+    /** 设置项之间的分隔线。 */
+    public static View divider(Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(OverlayTheme.DIVIDER);
+        return v;
     }
 }

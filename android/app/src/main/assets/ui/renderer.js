@@ -4,9 +4,11 @@ const DEFAULT_MIN_RAM = 2048;
 const DEFAULT_MAX_RAM = 4096;
 const DEFAULT_RENDERER = 'mobileglues';
 const DEFAULT_RENDER_SCALE = 80;
-const DEFAULT_JOYSTICK_SIZE = 38;
-const DEFAULT_JOYSTICK_LOCK = 75;
-const DEFAULT_JOYSTICK_DEADZONE = 15;
+const DEFAULT_OVERLAY_OPACITY = 100;
+const DEFAULT_CURSOR_SCALE = 100;
+const DEFAULT_MOUSE_SENSITIVITY = 100;
+const DEFAULT_GAMEPAD_DEADZONE = 15;
+const DEFAULT_GAMEPAD_SENSITIVITY = 100;
 
 const I18N = {
   zh: {
@@ -188,6 +190,13 @@ function setTheme(name, silent) {
   if (!name || name === 'default') { document.documentElement.removeAttribute('data-theme'); name = 'default' }
   else { document.documentElement.setAttribute('data-theme', name) }
   localStorage.setItem('wsl_theme', name);
+  // 主题以 wsl_theme 为唯一真源，同步写回 wsl_settings，避免下次启动时被设置里的旧值覆盖
+  try {
+    const s = JSON.parse(localStorage.getItem('wsl_settings') || '{}');
+    if (s.theme !== name) { s.theme = name; localStorage.setItem('wsl_settings', JSON.stringify(s)); }
+  } catch (e) {}
+  // 同步给原生侧：游戏内的中控中心跟随启动器配色
+  try { if (window.WslBridge) window.WslBridge.invoke('theme', 'ui:theme', JSON.stringify([name])); } catch (e) {}
   document.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('active', b.dataset.theme === name));
   if (!silent) toast(t('themeChanged'));
 }
@@ -752,14 +761,9 @@ function doLaunch() {
     username: launchName, jvmArgs: $('jvmArgs').value || '',
     minRam: parseInt($('minRam').value) || DEFAULT_MIN_RAM,
     maxRam: parseInt($('maxRam').value) || DEFAULT_MAX_RAM,
-    resWidth: $('resWidth').value.trim(), resHeight: $('resHeight').value.trim(), account: currentAccount,
+    account: currentAccount,
     renderer: $('rendererSelect').value || DEFAULT_RENDERER,
-    resolutionScale: parseInt($('renderScale').value) || DEFAULT_RENDER_SCALE,
-    sustainedPerformance: $('sustainedPerf').checked,
-    joystickSize: parseInt($('joystickSize').value) || DEFAULT_JOYSTICK_SIZE,
-    joystickDeadzone: parseInt($('joystickDeadzone').value) || DEFAULT_JOYSTICK_DEADZONE,
-    joystickLockThreshold: parseInt($('joystickLockThreshold').value) || DEFAULT_JOYSTICK_LOCK,
-    joystickCanLock: $('joystickCanLock').checked,
+    ...readTuneConfig(),
   };
   saveSettings();
   log(t('startLaunch')+' '+verId+'...');
@@ -790,14 +794,9 @@ function doLaunchAnon() {
     username: $('username').value || DEFAULT_USERNAME, jvmArgs: $('jvmArgs').value || '',
     minRam: parseInt($('minRam').value) || DEFAULT_MIN_RAM,
     maxRam: parseInt($('maxRam').value) || DEFAULT_MAX_RAM,
-    resWidth: $('resWidth').value.trim(), resHeight: $('resHeight').value.trim(), account: null,
+    account: null,
     renderer: $('rendererSelect').value || DEFAULT_RENDERER,
-    resolutionScale: parseInt($('renderScale').value) || DEFAULT_RENDER_SCALE,
-    sustainedPerformance: $('sustainedPerf').checked,
-    joystickSize: parseInt($('joystickSize').value) || DEFAULT_JOYSTICK_SIZE,
-    joystickDeadzone: parseInt($('joystickDeadzone').value) || DEFAULT_JOYSTICK_DEADZONE,
-    joystickLockThreshold: parseInt($('joystickLockThreshold').value) || DEFAULT_JOYSTICK_LOCK,
-    joystickCanLock: $('joystickCanLock').checked,
+    ...readTuneConfig(),
   };
   saveSettings();
   log(t('startLaunch')+' '+verId+' (anonymous)...');
@@ -1325,6 +1324,21 @@ async function openVersionFolder(id) {
 }
 
 // ── Settings ──
+/** 「性能与操控」里的新配置：随启动参数传给游戏内核，也存进 localStorage。 */
+function readTuneConfig() {
+  return {
+    resolutionScale: parseInt($('renderScale').value) || DEFAULT_RENDER_SCALE,
+    overlayOpacity: parseInt($('overlayOpacity').value) || DEFAULT_OVERLAY_OPACITY,
+    cursorScale: parseInt($('cursorScale').value) || DEFAULT_CURSOR_SCALE,
+    mouseSensitivity: parseInt($('mouseSensitivity').value) || DEFAULT_MOUSE_SENSITIVITY,
+    cursorHidden: !$('showCursor').checked,
+    showHandle: $('showHandle').checked,
+    gamepadEnabled: $('gamepadEnabled').checked,
+    gamepadDeadzone: parseInt($('gamepadDeadzone').value) || DEFAULT_GAMEPAD_DEADZONE,
+    gamepadSensitivity: parseInt($('gamepadSensitivity').value) || DEFAULT_GAMEPAD_SENSITIVITY,
+  };
+}
+
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem('wsl_settings') || '{}');
@@ -1333,19 +1347,20 @@ function loadSettings() {
     $('jvmArgs').value = s.jvmArgs || '';
     $('minRam').value = s.minRam || DEFAULT_MIN_RAM;
     $('maxRam').value = s.maxRam || DEFAULT_MAX_RAM;
-    $('resWidth').value = s.resWidth || '';
-    $('resHeight').value = s.resHeight || '';
     $('rendererSelect').value = s.renderer || DEFAULT_RENDERER;
     $('renderScale').value = s.resolutionScale || DEFAULT_RENDER_SCALE;
-    $('sustainedPerf').checked = s.sustainedPerformance !== false;
-    $('joystickSize').value = s.joystickSize || DEFAULT_JOYSTICK_SIZE;
-    $('joystickDeadzone').value = s.joystickDeadzone || DEFAULT_JOYSTICK_DEADZONE;
-    $('joystickLockThreshold').value = s.joystickLockThreshold || DEFAULT_JOYSTICK_LOCK;
-    $('joystickCanLock').checked = s.joystickCanLock !== false;
+    $('overlayOpacity').value = s.overlayOpacity ?? DEFAULT_OVERLAY_OPACITY;
+    $('cursorScale').value = s.cursorScale ?? DEFAULT_CURSOR_SCALE;
+    $('mouseSensitivity').value = s.mouseSensitivity ?? DEFAULT_MOUSE_SENSITIVITY;
+    $('showCursor').checked = s.showCursor !== false && s.cursorHidden !== true;
+    $('showHandle').checked = s.showHandle !== false;
+    $('gamepadEnabled').checked = s.gamepadEnabled === true;
+    $('gamepadDeadzone').value = s.gamepadDeadzone ?? DEFAULT_GAMEPAD_DEADZONE;
+    $('gamepadSensitivity').value = s.gamepadSensitivity ?? DEFAULT_GAMEPAD_SENSITIVITY;
     updateMemLabels();
     updateTuneLabels();
     if (s.lang) { lang = s.lang; $('langSelect').value = lang }
-    if (s.theme) setTheme(s.theme);
+    // 主题不在这里套用：页面加载时已按 wsl_theme 设置过，setTheme 会把它同步写回 wsl_settings
   } catch {}
 }
 
@@ -1353,30 +1368,20 @@ function saveSettings() {
   const s = {
     javaPath: $('javaPath').value, username: $('username').value,
     jvmArgs: $('jvmArgs').value, minRam: parseInt($('minRam').value),
-    maxRam: parseInt($('maxRam').value), resWidth: $('resWidth').value, resHeight: $('resHeight').value, lang,
+    maxRam: parseInt($('maxRam').value), lang,
     theme: document.documentElement.getAttribute('data-theme') || 'default',
     renderer: $('rendererSelect').value || DEFAULT_RENDERER,
-    resolutionScale: parseInt($('renderScale').value) || DEFAULT_RENDER_SCALE,
-    sustainedPerformance: $('sustainedPerf').checked,
-    joystickSize: parseInt($('joystickSize').value) || DEFAULT_JOYSTICK_SIZE,
-    joystickDeadzone: parseInt($('joystickDeadzone').value) || DEFAULT_JOYSTICK_DEADZONE,
-    joystickLockThreshold: parseInt($('joystickLockThreshold').value) || DEFAULT_JOYSTICK_LOCK,
-    joystickCanLock: $('joystickCanLock').checked,
+    ...readTuneConfig(),
   };
   localStorage.setItem('wsl_settings', JSON.stringify(s));
 }
 
 function updateTuneLabels() {
-  const scale = $('renderScale'); const js = $('joystickSize');
-  const lock = $('joystickLockThreshold'); const dead = $('joystickDeadzone');
-  const canLock = $('joystickCanLock');
-  if (!scale) return;
-  $('renderScaleVal').textContent = scale.value + '%';
-  $('joystickSizeVal').textContent = js.value + '%';
-  $('joystickLockThresholdVal').textContent = lock.value + '%';
-  $('joystickDeadzoneVal').textContent = dead.value + '%';
-  lock.disabled = !canLock.checked;
-  lock.style.opacity = canLock.checked ? '1' : '.35';
+  ['renderScale', 'overlayOpacity', 'cursorScale', 'mouseSensitivity', 'gamepadDeadzone', 'gamepadSensitivity']
+    .forEach(id => {
+      const el = $(id); const val = $(id + 'Val');
+      if (el && val) val.textContent = el.value + '%';
+    });
 }
 
 function updateMemLabels() {
@@ -2120,12 +2125,10 @@ $('maxRam').addEventListener('input', () => {
 $('javaPath').addEventListener('change', saveSettings);
 $('username').addEventListener('change', saveSettings);
 $('jvmArgs').addEventListener('change', saveSettings);
-$('resWidth').addEventListener('change', saveSettings);
-$('resHeight').addEventListener('change', saveSettings);
-['renderScale', 'joystickSize', 'joystickLockThreshold', 'joystickDeadzone'].forEach(id => {
+['renderScale', 'overlayOpacity', 'cursorScale', 'mouseSensitivity', 'gamepadDeadzone', 'gamepadSensitivity'].forEach(id => {
   const el = $(id); if (el) el.addEventListener('input', () => { updateTuneLabels(); saveSettings() });
 });
-['sustainedPerf', 'joystickCanLock'].forEach(id => {
+['showCursor', 'showHandle', 'gamepadEnabled'].forEach(id => {
   const el = $(id); if (el) el.addEventListener('change', () => { updateTuneLabels(); saveSettings() });
 });
 

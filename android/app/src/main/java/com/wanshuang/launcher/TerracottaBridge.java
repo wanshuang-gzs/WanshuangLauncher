@@ -148,14 +148,34 @@ final class TerracottaBridge {
     }
 
     // ── 回调：请求 VPN 权限 ──
+    /** 游戏内联机页（:game 进程）接管 VPN 授权时使用。 */
+    interface VpnRequestListener {
+        void onVpnRequest();
+    }
+
+    private static volatile VpnRequestListener vpnListener;
+
+    static void setVpnRequestListener(VpnRequestListener listener) {
+        vpnListener = listener;
+    }
+
     private static void handleVpnRequest() {
-        MainActivity act = activityRef == null ? null : activityRef.get();
+        final MainActivity act = activityRef == null ? null : activityRef.get();
+        final VpnRequestListener listener = vpnListener;
         if (act == null) {
-            Core.log("[terracotta] 没有可用的 Activity，无法请求 VPN 授权");
-            rejectPending();
+            // 启动器界面不在了：交给游戏内联机页，没有就拒绝
+            if (listener != null) listener.onVpnRequest();
+            else {
+                Core.log("[terracotta] 没有可用的 Activity，无法请求 VPN 授权");
+                rejectPending();
+            }
             return;
         }
-        act.requestTerracottaVpn();
+        act.runOnUiThread(() -> {
+            // 启动器在前台就弹在启动器上；游戏在前台就交给游戏进程弹，避免把用户切回启动器
+            if (!act.hasWindowFocus() && listener != null) listener.onVpnRequest();
+            else act.requestTerracottaVpn();
+        });
     }
 
     static void startVpnService() {

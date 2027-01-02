@@ -16,7 +16,7 @@ android {
         versionName "v3.0.0"
     }
 
-    // 万双自研签名密钥（口令通过环境变量传入，密钥文件不提交仓库时回退 debug 签名）
+    // 晚霜自研签名密钥（口令通过环境变量传入，密钥文件不提交仓库时回退 debug 签名）
     signingConfigs {
         create('wanshuang') {
             def ksFile = rootProject.file('keystore/wanshuang.jks')

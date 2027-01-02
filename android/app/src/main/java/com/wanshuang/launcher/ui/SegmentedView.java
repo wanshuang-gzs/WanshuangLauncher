@@ -119,9 +119,9 @@ public class SegmentedView extends View {
         float half = dp(0.5f);
 
         rect.set(half, half, w - half, h - half);
-        fillPaint.setColor(0x0DFFFFFF);
+        fillPaint.setColor(OverlayTheme.TILE);
         canvas.drawRoundRect(rect, radius, radius, fillPaint);
-        strokePaint.setColor(0x14FFFFFF);
+        strokePaint.setColor(OverlayTheme.TILE_BORDER);
         canvas.drawRoundRect(rect, radius, radius, strokePaint);
 
         int n = labels.length;
@@ -134,7 +134,7 @@ public class SegmentedView extends View {
 
         if (pressedIndex >= 0 && pressedIndex < n && pressedIndex != selected) {
             rect.set(in + pressedIndex * segW, in, in + (pressedIndex + 1) * segW, h - in);
-            fillPaint.setColor(0x14FFFFFF);
+            fillPaint.setColor(OverlayTheme.CONTROL_RIPPLE);
             canvas.drawRoundRect(rect, radius - in, radius - in, fillPaint);
         }
 

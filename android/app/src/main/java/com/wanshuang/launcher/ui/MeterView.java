@@ -52,7 +52,7 @@ public class MeterView extends View {
         if (w <= 0 || h <= 0) return;
         float r = h / 2f;
         rect.set(0, 0, w, h);
-        paint.setColor(0x14FFFFFF);
+        paint.setColor(OverlayTheme.TILE_BORDER);
         canvas.drawRoundRect(rect, r, r, paint);
         if (fraction <= 0f) return;
         rect.set(0, 0, Math.max(h, w * fraction), h);

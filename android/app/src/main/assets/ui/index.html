@@ -307,12 +307,6 @@
 <div class="mem-field"><span class="label" data-i18n="minMem">最小</span><input type="range" class="slider" id="minRam" min="512" max="8192" step="128"><span class="mem-val" id="minRamVal"></span></div>
 <div class="mem-field"><span class="label" data-i18n="maxMem">最大</span><input type="range" class="slider" id="maxRam" min="512" max="16384" step="128"><span class="mem-val" id="maxRamVal"></span></div>
 </div>
-<div class="field-row" style="margin-top:8px">
-<span class="label" style="font-size:12px;color:var(--text3);flex-shrink:0">分辨率</span>
-<input class="input glass" id="resWidth" placeholder="854" style="flex:1;text-align:center" oninput="this.value=this.value.replace(/\D/g,'')">
-<span style="color:var(--text3);padding:0 4px">×</span>
-<input class="input glass" id="resHeight" placeholder="480" style="flex:1;text-align:center" oninput="this.value=this.value.replace(/\D/g,'')">
-</div>
 </div>
 </div>
 
@@ -328,18 +322,23 @@
 </select>
 </div>
 <div class="mem-row">
-<div class="mem-field"><span class="label">渲染分辨率</span><input type="range" class="slider" id="renderScale" min="50" max="100" step="5"><span class="mem-val" id="renderScaleVal">80%</span></div>
-<div class="mem-field"><span class="label">摇杆大小</span><input type="range" class="slider" id="joystickSize" min="25" max="50" step="1"><span class="mem-val" id="joystickSizeVal">38%</span></div>
-</div>
-<div class="field-row" style="align-items:center;gap:18px">
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="sustainedPerf" style="accent-color:var(--accent)"> 持续性能模式</label>
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="joystickCanLock" style="accent-color:var(--accent)"> 启用前进锁定</label>
+<div class="mem-field"><span class="label">游戏分辨率</span><input type="range" class="slider" id="renderScale" min="50" max="100" step="5"><span class="mem-val" id="renderScaleVal">80%</span></div>
+<div class="mem-field"><span class="label">映射透明度</span><input type="range" class="slider" id="overlayOpacity" min="20" max="100" step="5"><span class="mem-val" id="overlayOpacityVal">100%</span></div>
 </div>
 <div class="mem-row">
-<div class="mem-field"><span class="label">前进锁定距离</span><input type="range" class="slider" id="joystickLockThreshold" min="40" max="100" step="5"><span class="mem-val" id="joystickLockThresholdVal">75%</span></div>
-<div class="mem-field"><span class="label">摇杆死区</span><input type="range" class="slider" id="joystickDeadzone" min="5" max="40" step="1"><span class="mem-val" id="joystickDeadzoneVal">15%</span></div>
+<div class="mem-field"><span class="label">虚拟鼠标大小</span><input type="range" class="slider" id="cursorScale" min="50" max="200" step="10"><span class="mem-val" id="cursorScaleVal">100%</span></div>
+<div class="mem-field"><span class="label">虚拟鼠标灵敏度</span><input type="range" class="slider" id="mouseSensitivity" min="20" max="300" step="10"><span class="mem-val" id="mouseSensitivityVal">100%</span></div>
 </div>
-<div style="font-size:11px;color:var(--text3);line-height:1.55">前进锁定距离越大，需要把摇杆往前推得越远才会松手自动前进；关闭后松手即停。自定义分辨率填了宽高时以宽高为准。</div>
+<div class="field-row" style="align-items:center;gap:18px;flex-wrap:wrap">
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="showCursor" style="accent-color:var(--accent)"> 显示虚拟鼠标</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="showHandle" style="accent-color:var(--accent)"> 显示中控按钮</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="gamepadEnabled" style="accent-color:var(--accent)"> 启用手柄</label>
+</div>
+<div class="mem-row">
+<div class="mem-field"><span class="label">手柄死区</span><input type="range" class="slider" id="gamepadDeadzone" min="5" max="40" step="1"><span class="mem-val" id="gamepadDeadzoneVal">15%</span></div>
+<div class="mem-field"><span class="label">手柄视角灵敏度</span><input type="range" class="slider" id="gamepadSensitivity" min="50" max="300" step="10"><span class="mem-val" id="gamepadSensitivityVal">100%</span></div>
+</div>
+<div style="font-size:11px;color:var(--text3);line-height:1.55">游戏分辨率按屏幕百分比渲染，数值越低越流畅（50%–100%），进入游戏后也能在中控中心「操控」页随时调整。其余设置随启动带入游戏，也可在游戏内中控中心修改。</div>
 </div>
 </div>
 
