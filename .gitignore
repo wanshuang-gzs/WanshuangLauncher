@@ -1,15 +1,4 @@
-node_modules/
-dist/
-/runtime/
-/build/
-media-session/*.exe
-patched-deps/
-splash-ui/
-src-tauri/
-play.js
 .DS_Store
-/terracotta.exe
-easytier-bin/
 
 # Android 本地构建产物、签名密钥与预打包运行时资源不入库
 android/keystore/
@@ -31,3 +20,4 @@ android/runtime/src/main/assets/
 android/runtime/src/main/jniLibs/
 android/app/build/
 android/.gradle/
+android/.kotlin/
